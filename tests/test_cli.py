@@ -48,6 +48,17 @@ def test_profile_add_stores_secret_in_keyring(fake: FakePluggy, isolated: Memory
     assert CLIENT_ID not in text
 
 
+def test_profile_add_explains_item_from_another_application(fake: FakePluggy) -> None:
+    result = runner.invoke(
+        cli.app,
+        ["profile", "add", "--display-name", "Ana", "--item-id", "99999999-9999-4999-8999-0"],
+        input=f"{CLIENT_ID}\n{CLIENT_SECRET}\n",
+    )
+    assert result.exit_code == 1
+    assert "ITEM_NOT_FOUND" in result.output and "Connected Items" in result.output
+    assert config.load_profiles() == []
+
+
 def test_profile_add_rejects_bad_credentials(fake: FakePluggy) -> None:
     out = _add_profile(secret="wrong")
     assert "recusou" in out
@@ -230,7 +241,8 @@ def test_init_wizard(fake: FakePluggy, monkeypatch: pytest.MonkeyPatch) -> None:
     assert result.exit_code == 0, result.output
     assert opened == [cli.MEU_PLUGGY_URL, cli.DASHBOARD_URL]
     assert "8 novas" in result.output
-    assert "claude mcp add grana -- uvx grana-mcp serve" in result.output
+    assert f"claude mcp add grana --scope user -- {cli.UVX_FORK} serve" in result.output
+    assert "git+https://github.com/throberto/grana-mcp" in cli.UVX_FORK
     assert CLIENT_SECRET not in result.output
 
 
