@@ -193,7 +193,10 @@ def sync(
             typer.echo(f"Perfil '{profile}' não existe.", err=True)
             raise typer.Exit(1)
     if not profiles:
-        typer.echo("Nenhum perfil configurado. Rode: grana-mcp profile add", err=True)
+        typer.echo(
+            f"Nenhum perfil configurado em {config.config_path()}. Rode: grana-mcp profile add",
+            err=True,
+        )
         raise typer.Exit(1)
 
     store = open_store()
@@ -724,6 +727,7 @@ def doctor(
 
 # --- init ---
 
+UVX_FORK = "uvx --from git+https://github.com/throberto/grana-mcp grana-mcp"
 MEU_PLUGGY_URL = "https://meu.pluggy.ai"
 DASHBOARD_URL = "https://dashboard.pluggy.ai"
 
@@ -754,9 +758,10 @@ def init(
     sync(profile=None, identity=True)
     typer.echo(
         "\nPronto. Para usar no Claude Code:\n"
-        "  claude mcp add grana -- uvx grana-mcp serve\n"
+        f"  claude mcp add grana --scope user -- {UVX_FORK} serve\n"
         "Depois, pergunte por exemplo: 'quanto gastamos por categoria no mês passado?'.\n"
-        "Para manter os dados atualizados, agende 'grana-mcp sync' 1x por dia (cron/systemd)."
+        f"Para manter os dados atualizados, agende '{UVX_FORK} sync' 1x por dia "
+        "(launchd no macOS, cron/systemd no Linux)."
     )
 
 

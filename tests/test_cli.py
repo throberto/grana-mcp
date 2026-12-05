@@ -230,7 +230,8 @@ def test_init_wizard(fake: FakePluggy, monkeypatch: pytest.MonkeyPatch) -> None:
     assert result.exit_code == 0, result.output
     assert opened == [cli.MEU_PLUGGY_URL, cli.DASHBOARD_URL]
     assert "8 novas" in result.output
-    assert "claude mcp add grana -- uvx grana-mcp serve" in result.output
+    assert f"claude mcp add grana --scope user -- {cli.UVX_FORK} serve" in result.output
+    assert "git+https://github.com/throberto/grana-mcp" in cli.UVX_FORK
     assert CLIENT_SECRET not in result.output
 
 
