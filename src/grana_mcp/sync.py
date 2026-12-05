@@ -33,6 +33,7 @@ class SyncResult:
     bills_new: int = 0
     bills_updated: int = 0
     identities_learned: int = 0
+    investments: int = 0
     dedupe: DedupeResult | None = None
     warnings: list[str] = field(default_factory=list)
 
@@ -53,6 +54,28 @@ def _sync_bills(store: Store, provider: Provider, account: Account, result: Sync
     counts = store.upsert_bills(bills)
     result.bills_new += counts.new
     result.bills_updated += counts.updated
+
+
+def _sync_investments(
+    store: Store,
+    provider: Provider,
+    profile: Profile,
+    item_id: str,
+    lapsed: bool,
+    result: SyncResult,
+) -> None:
+    """Positions are optional too. An empty answer after the authorization lapsed
+    keeps the last snapshot instead of wiping it."""
+    try:
+        investments = provider.list_investments(item_id)
+    except PluggyError as exc:
+        if exc.status in (401, 403, 429) or exc.status is None or exc.status >= 500:
+            raise
+        result.warnings.append(f"item {item_id}: investments unavailable ({exc.status})")
+        return
+    if lapsed and not investments:
+        return
+    result.investments += store.replace_investments(profile.id, "pluggy", item_id, investments)
 
 
 def _learn_identity(
@@ -164,6 +187,7 @@ def sync_profile(
                     )
                 if account.kind == "credit_card":
                     _sync_bills(store, provider, account, result)
+            _sync_investments(store, provider, profile, item_id, consent_lapsed, result)
             if identity:
                 _learn_identity(store, provider, profile, item_id, result)
             store.mark_item_synced(item_id)

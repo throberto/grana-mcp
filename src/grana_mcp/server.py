@@ -79,6 +79,20 @@ PERIOD_HELP = (
 PeriodArg = str | dict[str, str]
 GroupBy = Literal["category", "merchant", "profile", "account", "person"]
 Reason = Literal["card_bill_payment", "internal_transfer", "investment", "refund_pair"]
+PortfolioGroup = Literal["type", "institution", "profile", "source"]
+INVESTMENT_TYPES = {
+    "FIXED_INCOME": "Renda fixa",
+    "MUTUAL_FUND": "Fundos",
+    "EQUITY": "Renda variável",
+    "ETF": "ETF",
+    "SECURITY": "Previdência",
+    "COE": "COE",
+    "OTHER": "Outros",
+}
+DOUBLE_COUNT_CAVEAT = (
+    "Há posições vindas da Pluggy e da planilha da B3: o mesmo ativo pode aparecer nas "
+    "duas (ex.: ações na XP). Confira antes de somar tudo."
+)
 
 
 def money(cents: int) -> dict[str, Any]:
@@ -816,6 +830,85 @@ class GranaTools:
 
     # --- compact tools: fewer calls, smaller answers (brl text only) ---
 
+    def portfolio(self, group_by: PortfolioGroup = "type") -> dict[str, Any]:
+        """Investment positions: Pluggy snapshots plus the last B3 spreadsheet import."""
+        with self._conn() as conn:
+            rows = conn.execute(
+                "SELECT i.*, COALESCE(p.display_name, i.profile_id) AS profile "
+                "FROM investments i LEFT JOIN profiles p ON p.id = i.profile_id"
+            ).fetchall()
+        if not rows:
+            return {
+                "total": money(0),
+                "groups": [],
+                "positions": [],
+                "summary": "Nenhum investimento ainda: rode 'grana-mcp sync' ou "
+                "'grana-mcp import-b3'.",
+            }
+
+        def value(r: sqlite3.Row) -> int:
+            gross, net = r["gross_cents"], r["net_cents"]
+            return int(gross if gross is not None else net if net is not None else 0)
+
+        def key(r: sqlite3.Row) -> str:
+            if group_by == "type":
+                return INVESTMENT_TYPES.get(r["type"] or "OTHER", "Outros")
+            if group_by == "institution":
+                return sanitize_text(r["institution"], 40) or "Sem instituição"
+            if group_by == "profile":
+                return sanitize_text(r["profile"], 40) or "?"
+            return "Pluggy" if r["source"] == "pluggy" else "B3"
+
+        total = sum(value(r) for r in rows)
+        groups: dict[str, int] = {}
+        for r in rows:
+            groups[key(r)] = groups.get(key(r), 0) + value(r)
+        ordered = sorted(rows, key=value, reverse=True)
+        positions = [
+            {
+                "name": sanitize_text(r["name"], 60),
+                "code": sanitize_text(r["code"], 20) if r["code"] else None,
+                "type": INVESTMENT_TYPES.get(r["type"] or "OTHER", "Outros"),
+                "subtype": r["subtype"],
+                "institution": sanitize_text(r["institution"], 40) if r["institution"] else None,
+                "profile": sanitize_text(r["profile"], 40),
+                "source": r["source"],
+                "value": money(value(r)),
+                "net": money(r["net_cents"]) if r["net_cents"] is not None else None,
+                "invested": money(r["invested_cents"]) if r["invested_cents"] is not None else None,
+                "quantity": r["quantity"],
+                "rate": r["rate"],
+                "rate_type": sanitize_text(r["rate_type"], 20) if r["rate_type"] else None,
+                "due_date": r["due_date"],
+                "as_of": r["as_of"],
+            }
+            for r in ordered[:MAX_ROWS]
+        ]
+        group_list = [
+            {
+                "key": k,
+                "amount": money(c),
+                "share_pct": round(100 * c / total, 1) if total else None,
+            }
+            for k, c in sorted(groups.items(), key=lambda kv: kv[1], reverse=True)
+        ]
+        as_of = sorted({r["as_of"] for r in rows if r["as_of"]})
+        caveats = []
+        if {r["source"] for r in rows} == {"pluggy", "b3"}:
+            caveats.append(DOUBLE_COUNT_CAVEAT)
+        head = group_list[0]
+        return {
+            "total": money(total),
+            "groups": group_list[:MAX_ROWS],
+            "positions": positions,
+            "positions_omitted": max(len(rows) - MAX_ROWS, 0),
+            "as_of": {"from": as_of[0], "to": as_of[-1]} if as_of else None,
+            "caveats": caveats,
+            "note": UNTRUSTED_SHORT,
+            "summary": f"Carteira: {format_brl(total)} em {len(rows)} posições; maior "
+            f"{group_by}: {head['key']} ({head['share_pct']}%).",
+        }
+
     def household_context(self) -> dict[str, Any]:
         today = self._today()
         cards = self.card_bills()["cards"]
@@ -1267,6 +1360,17 @@ def build_server(
         text: str, level: str = "info", expires_on: str | None = None
     ) -> dict[str, Any]:
         return tools.post_notice(text, level, expires_on)
+
+    @server.tool(
+        annotations=_RO,
+        description="Carteira de investimentos: total, quebra por group_by (type, "
+        "institution, profile, source) e até 50 posições com valor, quantidade, taxa "
+        "contratada, indexador e vencimento. Vem da Pluggy (Open Finance) e da última "
+        "planilha da B3 importada; 'value' é o valor bruto atualizado. Pela Open Finance "
+        "não há rentabilidade medida, só a taxa contratada. " + UNTRUSTED,
+    )
+    def portfolio(group_by: PortfolioGroup = "type") -> dict[str, Any]:
+        return tools.portfolio(group_by)
 
     @server.tool(
         annotations=_RO,

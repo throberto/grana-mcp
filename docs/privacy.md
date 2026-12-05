@@ -26,6 +26,10 @@ O servidor MCP roda por stdio e **não abre porta de rede**. Mas tudo o que uma 
 - **Recorrências** não listam Pix para pessoa física.
 - O **nome e o final do número das suas contas** aparecem (ex.: `Nubank ****90-5`), para você saber de qual conta é cada valor.
 
+## Investimentos
+
+O `portfolio` entrega cada posição (até 50): nome do ativo, código, instituição, quantidade, valor, taxa contratada e vencimento. Não há dado de pessoa física nesses campos, mas o valor de cada aplicação chega ao modelo. A planilha da B3 é lida no seu computador, sem rede, e só as posições são gravadas.
+
 ## Memória da casa
 
 A ferramenta `household_context` entrega ao modelo um resumo agregado (totais, médias por categoria, orçamentos, recorrentes e faturas) e as notas guardadas com `remember`. É o mesmo tipo de dado que as outras ferramentas já entregam. As notas ficam no SQLite local e podem ser apagadas com `forget`.

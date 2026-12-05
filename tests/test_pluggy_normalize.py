@@ -9,12 +9,15 @@ import pytest
 
 from grana_mcp.providers.base import AccountKind
 from grana_mcp.providers.pluggy import (
+    _RawInvestment,
     account_kind,
     document_digits,
     mask_number,
+    normalize_investment,
     posted_date,
     signed_cents,
 )
+from tests.fakes import load
 
 
 @pytest.mark.parametrize(
@@ -101,3 +104,22 @@ def test_account_kind_and_mask() -> None:
     assert account_kind("SAVINGS_ACCOUNT", "BANK") == "other"
     assert mask_number("0000/12345-6") == "****45-6"
     assert mask_number(None) is None
+
+
+def test_normalize_investment_gross_net_and_contracted_rate() -> None:
+    raw = _RawInvestment.model_validate(load("investments_page2.json")["results"][1])
+    inv = normalize_investment(raw)
+    assert inv.source == "pluggy" and inv.type == "FIXED_INCOME" and inv.subtype == "TREASURY"
+    assert (inv.gross_cents, inv.net_cents, inv.invested_cents) == (400000, 390000, None)
+    assert inv.rate == 6.25 and inv.rate_type == "IPCA"  # fixedAnnualRate when rate is null
+    assert inv.due_date == date(2035, 5, 15) and inv.as_of == date(2026, 11, 14)
+    assert inv.quantity == 1.5
+
+
+def test_normalize_investment_rounds_and_keeps_missing_as_none() -> None:
+    first = load("investments_page1.json")["results"]
+    cdb = normalize_investment(_RawInvestment.model_validate(first[0]))
+    assert cdb.gross_cents == 1052346 and cdb.invested_cents == 1000000 and cdb.rate == 110
+    assert cdb.due_date == date(2028, 6, 15)
+    fund = normalize_investment(_RawInvestment.model_validate(first[1]))
+    assert fund.rate is None and fund.due_date is None and fund.invested_cents is None

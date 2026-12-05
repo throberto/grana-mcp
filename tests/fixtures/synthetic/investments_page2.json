@@ -1,0 +1,32 @@
+{
+  "results": [
+    {
+      "id": "33333333-3333-4333-8333-000000000003",
+      "itemId": "11111111-1111-4111-8111-000000000001",
+      "name": "LCI RESGATADA SINTETICA",
+      "type": "FIXED_INCOME",
+      "subtype": "LCI",
+      "status": "TOTAL_WITHDRAWAL",
+      "amount": 0,
+      "balance": 0,
+      "date": "2026-11-14T00:00:00.000Z"
+    },
+    {
+      "id": "33333333-3333-4333-8333-000000000004",
+      "itemId": "11111111-1111-4111-8111-000000000001",
+      "name": "TESOURO SINTETICO IPCA+ 2035",
+      "type": "FIXED_INCOME",
+      "subtype": "TREASURY",
+      "status": "ACTIVE",
+      "quantity": 1.5,
+      "amount": 4000,
+      "balance": 3900,
+      "rate": null,
+      "rateType": "IPCA",
+      "fixedAnnualRate": 6.25,
+      "dueDate": "2035-05-15",
+      "date": "2026-11-14"
+    }
+  ],
+  "next": null
+}

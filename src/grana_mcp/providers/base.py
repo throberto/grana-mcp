@@ -88,6 +88,33 @@ class Bill:
     payments: tuple[BillPayment, ...] = ()
 
 
+@dataclass(frozen=True, slots=True)
+class Investment:
+    """A position at ``as_of`` (a snapshot, not a movement). Money is cents.
+
+    ``gross_cents`` is the value before taxes (Pluggy ``amount``, B3 "Valor
+    Atualizado"); ``net_cents`` is after fees and taxes (Pluggy ``balance``).
+    Through Open Finance, measured returns are not sent, only the contracted
+    ``rate``/``rate_type`` of fixed income.
+    """
+
+    id: str
+    source: Literal["pluggy", "b3"]
+    type: str | None  # Pluggy types: FIXED_INCOME, MUTUAL_FUND, EQUITY, ETF, SECURITY, COE, OTHER
+    subtype: str | None
+    name: str
+    code: str | None
+    institution: str | None
+    quantity: float | None
+    gross_cents: int | None
+    net_cents: int | None
+    invested_cents: int | None
+    rate: float | None
+    rate_type: str | None
+    due_date: date | None
+    as_of: date | None
+
+
 class Provider(Protocol):
     """Read-only access to one data source."""
 
@@ -102,6 +129,8 @@ class Provider(Protocol):
     ) -> Iterator[Transaction]: ...
 
     def list_bills(self, account: Account) -> list[Bill]: ...
+
+    def list_investments(self, item_id: str) -> list[Investment]: ...
 
     def get_identity_document(self, item_id: str) -> str | None:
         """Digits of the item holder's CPF/CNPJ, or None when unavailable. Kept in

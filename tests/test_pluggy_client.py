@@ -153,6 +153,7 @@ def test_only_get_and_post_auth_go_over_the_wire() -> None:
         c.get_item(ITEM_ID)
         for account in c.list_accounts(ITEM_ID):
             list(c.list_transactions(account, FROM))
+        c.list_investments(ITEM_ID)
     for method, path in fake.paths():
         assert method == "GET" or (method, path) == ("POST", "/auth"), (method, path)
 
@@ -167,6 +168,7 @@ def test_client_exposes_no_write_methods() -> None:
         "list_accounts",
         "list_transactions",
         "list_bills",
+        "list_investments",
         "get_identity_document",
     }
 
@@ -176,6 +178,7 @@ ALLOWED_PATH_PREFIXES = (
     "/items/",
     "/accounts",
     "/v2/transactions",
+    "/v2/investments",
     "/bills",
     "/identity",
 )
@@ -213,3 +216,26 @@ def test_identity_not_found_masked_or_error() -> None:
     with failing.client() as c, pytest.raises(PluggyError) as exc:
         c.get_identity_document(ITEM_ID)
     assert exc.value.status == 500
+
+
+# --- investments ---
+
+
+def test_investments_follow_cursor_and_skip_withdrawn() -> None:
+    fake = FakePluggy()
+    with fake.client() as c:
+        invs = c.list_investments(ITEM_ID)
+    assert [i.name for i in invs] == [
+        "CDB BANCO SINTETICO",
+        "FUNDO SINTETICO MULTIMERCADO",
+        "TESOURO SINTETICO IPCA+ 2035",
+    ]
+    inv_calls = [r for r in fake.requests if r.url.path == "/v2/investments"]
+    assert len(inv_calls) == 2
+    assert inv_calls[1].url.params["after"] == "aW52LWN1cnNvci0x"
+
+
+def test_investments_error_is_raised() -> None:
+    fake = FakePluggy(investments_status=500)
+    with fake.client() as c, pytest.raises(PluggyError):
+        c.list_investments(ITEM_ID)

@@ -18,9 +18,9 @@ from pathlib import Path
 from typing import Literal
 
 from grana_mcp.config import ensure_private_dir
-from grana_mcp.providers.base import Account, Bill, Item, Transaction
+from grana_mcp.providers.base import Account, Bill, Investment, Item, Transaction
 
-LATEST_VERSION = 19  # bump together with a new store/migrations/NNNN_*.sql
+LATEST_VERSION = 20  # bump together with a new store/migrations/NNNN_*.sql
 _MIGRATION_RE = re.compile(r"^(\d{4})_[a-z0-9_]+\.sql$")
 
 # Provider-owned transaction columns. Re-syncs overwrite only these; columns
@@ -289,6 +289,56 @@ class Store:
                 [(bill.id, *p) for p in payments],
             )
         return counts
+
+    def replace_investments(
+        self,
+        profile_id: str,
+        source: str,
+        item_id: str | None,
+        investments: Iterable[Investment],
+    ) -> int:
+        """Replace the snapshot of one item (Pluggy) or of one profile's B3 import."""
+        if item_id is None:
+            self.conn.execute(
+                "DELETE FROM investments WHERE profile_id = ? AND source = ? AND item_id IS NULL",
+                (profile_id, source),
+            )
+        else:
+            self.conn.execute(
+                "DELETE FROM investments WHERE source = ? AND item_id = ?", (source, item_id)
+            )
+        synced_at = now_utc()
+        rows = [
+            (
+                inv.id,
+                profile_id,
+                item_id,
+                inv.source,
+                inv.type,
+                inv.subtype,
+                inv.name,
+                inv.code,
+                inv.institution,
+                inv.quantity,
+                inv.gross_cents,
+                inv.net_cents,
+                inv.invested_cents,
+                inv.rate,
+                inv.rate_type,
+                inv.due_date.isoformat() if inv.due_date else None,
+                inv.as_of.isoformat() if inv.as_of else None,
+                synced_at,
+            )
+            for inv in investments
+        ]
+        self.conn.executemany(
+            "INSERT OR REPLACE INTO investments (id, profile_id, item_id, source, type, subtype, "
+            "name, code, institution, quantity, gross_cents, net_cents, invested_cents, rate, "
+            "rate_type, due_date, as_of, synced_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            rows,
+        )
+        return len(rows)
 
     def delete_missing(self, account_id: str, since: date, keep_ids: set[str]) -> int:
         """Delete rows of ``account_id`` dated on/after ``since`` that the provider no

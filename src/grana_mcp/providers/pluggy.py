@@ -8,9 +8,10 @@ Only these HTTP calls exist in this module, on purpose:
 * ``GET  /v2/transactions``   transactions of an account, cursor pagination
 * ``GET  /bills?accountId=``  closed credit card bills of an account, page pagination
 * ``GET  /identity?itemId=``  holder document of an item (only ``document`` is read)
+* ``GET  /v2/investments``    investment positions of an item, cursor pagination
 
 There is no code for payments, Pix, transfers, connect tokens, item
-update/refresh/delete or anything else that writes. See CLAUDE.md, rule 1.
+update/refresh/delete or anything else that writes.
 Field-by-field sources are in ``docs/pluggy-mapping.md``.
 
 Logging: never log secrets, the API key, amounts, descriptions or documents.
@@ -38,6 +39,7 @@ from grana_mcp.providers.base import (
     AccountKind,
     Bill,
     BillPayment,
+    Investment,
     Item,
     Transaction,
 )
@@ -52,6 +54,8 @@ API_KEY_TTL_SECONDS = 2 * 60 * 60
 API_KEY_RENEW_MARGIN_SECONDS = 10 * 60
 MAX_RATE_LIMIT_RETRIES = 3
 TRANSACTIONS_PATH = "/v2/transactions"
+INVESTMENTS_PATH = "/v2/investments"  # cursor pagination; never embeds transactions
+MAX_INVESTMENT_PAGES = 50
 BILLS_PAGE_SIZE = 500  # documented maximum (OpenAPI, GET /bills)
 MAX_BILL_PAGES = 20
 
@@ -166,6 +170,25 @@ class _RawBill(_Raw):
     payments: list[_RawBillPayment] | None = None
 
 
+class _RawInvestment(_Raw):
+    id: str
+    name: str | None = None
+    code: str | None = None
+    type: str | None = None
+    subtype: str | None = None
+    status: str | None = None
+    quantity: Decimal | None = None
+    amount: Decimal | None = None
+    balance: Decimal | None = None
+    amountOriginal: Decimal | None = None
+    rate: Decimal | None = None
+    rateType: str | None = None
+    fixedAnnualRate: Decimal | None = None
+    dueDate: str | None = None
+    date: str | None = None
+    currencyCode: str | None = None
+
+
 # --- Normalization (pure functions, unit-tested) ---
 
 
@@ -251,6 +274,33 @@ def calendar_date(value: str) -> date:
     characters are the date.
     """
     return date.fromisoformat(value[:10])
+
+
+def _cents_or_none(value: Decimal | None) -> int | None:
+    return to_cents(value) if value is not None else None
+
+
+def normalize_investment(raw: _RawInvestment) -> Investment:
+    """Pluggy ``amount`` is gross (taxes included), ``balance`` is net. Through Open
+    Finance, ``rate``/``rateType``/``fixedAnnualRate`` are the contracted terms."""
+    rate = raw.rate if raw.rate is not None else raw.fixedAnnualRate
+    return Investment(
+        id=raw.id,
+        source="pluggy",
+        type=raw.type,
+        subtype=raw.subtype,
+        name=raw.name or raw.code or "",
+        code=raw.code,
+        institution=None,  # Pluggy only sends it for the B3 connector
+        quantity=float(raw.quantity) if raw.quantity is not None else None,
+        gross_cents=_cents_or_none(raw.amount),
+        net_cents=_cents_or_none(raw.balance),
+        invested_cents=_cents_or_none(raw.amountOriginal),
+        rate=float(rate) if rate is not None else None,
+        rate_type=raw.rateType,
+        due_date=calendar_date(raw.dueDate) if raw.dueDate else None,
+        as_of=calendar_date(raw.date) if raw.date else None,
+    )
 
 
 def normalize_bill(raw: _RawBill, account_id: str) -> Bill:
@@ -547,13 +597,40 @@ class PluggyClient:
         log.info("account %s: %d bills", account.id, len(bills))
         return bills
 
-    def _next_url(self, nxt: str) -> str:
+    def list_investments(self, item_id: str) -> list[Investment]:
+        """Positions of an item (``GET /v2/investments``, cursor pagination).
+
+        Positions that were fully withdrawn (``TOTAL_WITHDRAWAL``) are skipped.
+        """
+        out: list[Investment] = []
+        url: str = INVESTMENTS_PATH
+        query: dict[str, str] | None = {"itemId": item_id}
+        seen: set[str] = set()
+        for _ in range(MAX_INVESTMENT_PAGES):
+            body = self._get(url, params=query)
+            if not isinstance(body, dict):
+                raise PluggyError("unexpected /v2/investments response shape")
+            for r in body.get("results") or []:
+                raw = _RawInvestment.model_validate(r)
+                if raw.status != "TOTAL_WITHDRAWAL":
+                    out.append(normalize_investment(raw))
+            nxt = body.get("next")
+            if not nxt:
+                break
+            url, query = self._next_url(str(nxt), INVESTMENTS_PATH), None
+            if url in seen:
+                raise PluggyError("Pluggy repeated a pagination cursor; stopping")
+            seen.add(url)
+        log.info("item %s: %d investments", item_id, len(out))
+        return out
+
+    def _next_url(self, nxt: str, path: str = TRANSACTIONS_PATH) -> str:
         """``next`` is a query string to append to the path as-is (docs: Basic concepts)."""
         if nxt.startswith("?"):
-            return TRANSACTIONS_PATH + nxt
+            return path + nxt
         parsed = httpx.URL(nxt)
         if parsed.is_absolute_url:
             if parsed.host != self._http.base_url.host:
                 raise PluggyError("Pluggy 'next' points to another host; refusing")
             return parsed.raw_path.decode("ascii")
-        raise PluggyError("unexpected 'next' format in /v2/transactions response")
+        raise PluggyError(f"unexpected 'next' format in {path} response")

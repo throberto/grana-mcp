@@ -170,3 +170,42 @@ def test_sync_identity_optional(store: db.Store) -> None:
     fake = FakePluggy(identity=load("identity.json"), identity_status=401)
     with fake.client() as c, pytest.raises(Exception, match="401"):
         sync_profile(store, c, PROFILE, today=TODAY)
+
+
+def test_sync_stores_investments_snapshot(store: db.Store) -> None:
+    fake = FakePluggy()
+    with fake.client() as c:
+        r = sync_profile(store, c, PROFILE, today=TODAY)
+    assert r.investments == 3  # the fully withdrawn LCI is skipped
+    rows = store.conn.execute(
+        "SELECT source, profile_id, item_id, gross_cents FROM investments ORDER BY id"
+    ).fetchall()
+    assert [tuple(x) for x in rows] == [
+        ("pluggy", "ana", ITEM_ID, 1052346),
+        ("pluggy", "ana", ITEM_ID, 250050),
+        ("pluggy", "ana", ITEM_ID, 400000),
+    ]
+    # A position that disappears at the source disappears locally too.
+    fake.investments = {"": {"results": [load("investments_page1.json")["results"][0]]}}
+    with fake.client() as c:
+        sync_profile(store, c, PROFILE, today=TODAY)
+    assert _count(store, "investments") == 1
+
+
+def test_sync_investments_optional(store: db.Store) -> None:
+    fake = FakePluggy(investments_status=404)
+    with fake.client() as c:
+        r = sync_profile(store, c, PROFILE, today=TODAY)
+    assert r.investments == 0 and any("investments unavailable" in w for w in r.warnings)
+    assert r.new == 8  # the rest of the sync went on
+
+
+def test_sync_investments_kept_when_consent_lapsed(store: db.Store) -> None:
+    fake = FakePluggy()
+    with fake.client() as c:
+        sync_profile(store, c, PROFILE, today=TODAY)
+    fake.item = {**fake.item, "consentExpiresAt": "2020-01-01T00:00:00.000Z"}
+    fake.investments = {"": {"results": [], "next": None}}
+    with fake.client() as c:
+        sync_profile(store, c, PROFILE, today=TODAY)
+    assert _count(store, "investments") == 3

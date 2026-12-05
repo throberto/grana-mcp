@@ -18,6 +18,7 @@ Fontes (consultadas em 15/11/2026):
 - **[BILL]** Credit Card Bills: https://docs.pluggy.ai/en/docs/products/credit-card-bills.md (consultado em 15/11/2026; schemas `Bill`, `BillPayment` e `BillFinanceCharge` e o endpoint `GET /bills` na [OAS])
 - **[REAL]** Formato observado numa resposta real de `GET /bills` (só as chaves e o formato das datas/valores; nenhum valor real foi guardado no repositório)
 - **[BP]** Fonte secundária, MIT: brunopedrazza/pluggy-mcp-server, `DESIGN.md`. São medições em 3 itens MeuPluggy reais.
+- **[INV]** https://docs.pluggy.ai/en/reference/investment/investments-list-by-cursor e https://docs.pluggy.ai/en/docs/products/investments.md (consultados em 05/12/2026).
 - **[CB]** Fonte secundária, MIT: TrainedLoop/cashbook-mcp, `pluggy/normalize.py`, `classify.py` e `pluggy/client.py`.
 
 ## Endpoints usados (somente leitura)
@@ -30,8 +31,10 @@ Fontes (consultadas em 15/11/2026):
 | `GET /v2/transactions?accountId=&dateFrom=` | Transações. Paginação por cursor, até 500 por página. | [BC], [TX] |
 | `GET /bills?accountId=&pageSize=500&page=N` | Faturas **fechadas** do cartão. Paginação por página (`page`, `totalPages`); `pageSize` máximo 500. Só chamado para contas `credit_card`. | [OAS], [BILL] |
 | `GET /identity?itemId=` | Documento do titular do item (`document`, `documentType`). Só o hash é gravado. Uma vez por item; `404 IDENTITY_NOT_FOUND` = sem identidade. | [OAS], [ID] |
+| `GET /v2/investments?itemId=` | Posições de investimento do item. Paginação por cursor (`next`, igual à de transações); não traz as movimentações. Posições com `status = TOTAL_WITHDRAWAL` são ignoradas. Cada sync substitui a foto do item. | [INV] |
 
 - **v1 `/transactions`:** está deprecated e só funciona até 31/12/2026. Aplicações criadas a partir de 02/06/2026 já recebem `410 Gone` (`ENDPOINT_DEPRECATED`) [BC]. A [BP] mediu o 410 em itens MeuPluggy. Por isso usamos só a `/v2`.
+- **Investimentos:** `amount` é o valor bruto (com impostos) e `balance` é o líquido. Pela Open Finance, `amountProfit` e as rentabilidades medidas (`annualRate`, `lastMonthRate`, `lastTwelveMonthsRate`) chegam `null`; `rate`, `rateType` e `fixedAnnualRate` são a remuneração contratada. Quando `rate` é `null`, usamos `fixedAnnualRate` (ex.: Tesouro IPCA+) [INV].
 - **Cursor:** a resposta traz `next`, uma *query string* pronta (`?accountId=…&after=…`) ou `null`. Ela é anexada ao path sem alterações, e o `after` nunca deve ser montado à mão [BC]. O cliente recusa um `next` que aponte para outro host e para se o cursor se repetir.
 - **`dateFrom`/`dateTo`:** usam o formato `yyyy-mm-dd`. `dateFrom` não pode ser combinado com `createdAtFrom` [OAS]. O sync pede `dateFrom = hoje − 365 dias` e não manda `dateTo`, para incluir parcelas futuras e agendamentos `PENDING`.
 - **Listar itens:** `GET /v2/items` não existe para contas Meu Pluggy, então o usuário informa os itemIds [MP].
