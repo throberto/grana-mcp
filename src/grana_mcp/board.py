@@ -224,7 +224,6 @@ def budgets(conn: sqlite3.Connection, today: date) -> list[BudgetStatus]:
     ).fetchall()
     for r in rows:
         filters = queries.Filters(people=[r[1]]) if r[1] else None
-        # A budget may name a parent ("Financiamento") or a full subcategory.
         spent = {
             b.key.lower(): b.cents
             for level in ("subcategory", "category")
