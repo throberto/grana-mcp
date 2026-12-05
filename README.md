@@ -37,6 +37,22 @@ grana-mcp sync      # por exemplo, no cron: 0 7 * * * uvx --from git+https://git
 grana-mcp doctor    # confere credenciais, autorização, permissões e schema
 ```
 
+### Atalho no terminal
+
+Os exemplos usam `grana-mcp` direto. Para não digitar o comando `uvx` inteiro toda vez, crie um alias no `~/.zshrc` (ou `~/.bashrc`) e abra um terminal novo:
+
+```bash
+alias grana='uvx --from git+https://github.com/throberto/grana-mcp@main --refresh grana-mcp'
+```
+
+Depois é só usar `grana category list`, `grana sync` e assim por diante. O `--refresh` sempre puxa a versão mais nova do `main`. Use um alias em vez de uma variável como `$G`: no zsh, a variável não é separada em palavras e o comando falha. Evite também `g`, que costuma ser alias do git.
+
+Se preferir instalar uma vez, sem baixar a cada execução:
+
+```bash
+uv tool install git+https://github.com/throberto/grana-mcp@main   # atualize com: uv tool upgrade grana-mcp
+```
+
 ## O que dá para perguntar
 
 | Ferramenta | Para quê |
