@@ -24,7 +24,7 @@ from grana_mcp.analytics.card_bill import CardTx, ClosedBill
 from grana_mcp.analytics.periods import Period
 from grana_mcp.privacy.redact import PERSON_LABEL, looks_like_person_transfer, sanitize_text
 
-GroupBy = Literal["category", "merchant", "profile", "account", "person"]
+GroupBy = Literal["category", "subcategory", "merchant", "profile", "account", "person"]
 FALLBACK_CATEGORY = "Outros"
 UNKNOWN_MERCHANT = "(sem descrição)"
 
@@ -38,6 +38,32 @@ def category_sql(alias: str = "t") -> str:
     return (
         f"COALESCE(NULLIF({alias}.category, ''), NULLIF({alias}.provider_category, ''), "
         f"'{FALLBACK_CATEGORY}')"
+    )
+
+
+SUBCATEGORY_SEP = ">"
+
+
+def parent_category_sql(alias: str = "t") -> str:
+    """Top level of a category: "Financiamento > Veículo" -> "Financiamento".
+
+    Subcategories are a naming convention ("Parent > Child"); a name without ">"
+    is its own parent.
+    """
+    cat = category_sql(alias)
+    return (
+        f"CASE WHEN instr({cat}, '{SUBCATEGORY_SEP}') > 0 "
+        f"THEN trim(substr({cat}, 1, instr({cat}, '{SUBCATEGORY_SEP}') - 1)) ELSE {cat} END"
+    )
+
+
+def category_match_sql(n: int, alias: str = "t") -> str:
+    """Matches ``n`` lowercased names against the full category or its parent, so a
+    filter on "Financiamento" also takes "Financiamento > Veículo"."""
+    marks = ", ".join("?" * n)
+    return (
+        f"(lower({category_sql(alias)}) IN ({marks}) "
+        f"OR lower({parent_category_sql(alias)}) IN ({marks}))"
     )
 
 
@@ -113,8 +139,8 @@ class Filters:
         params: list[object] = []
         if self.categories:
             cats = [x.strip().lower() for x in self.categories]
-            sql += f" AND lower({category_sql()}) IN ({', '.join('?' * len(cats))})"
-            params.extend(cats)
+            sql += f" AND {category_match_sql(len(cats))}"
+            params.extend(cats * 2)
         if self.profiles:
             sql += f" AND t.profile_id IN ({', '.join('?' * len(self.profiles))})"
             params.extend(self.profiles)
@@ -186,6 +212,8 @@ def spending_by(
     if group_by == "merchant":
         return _spending_by_merchant(conn, where, params)
     if group_by == "category":
+        key_sql = parent_category_sql()
+    elif group_by == "subcategory":
         key_sql = category_sql()
     elif group_by == "profile":
         key_sql = "COALESCE(p.display_name, t.profile_id)"
@@ -371,8 +399,8 @@ def find_rows(
         )
         params.extend([pattern, pattern])
     if category:
-        sql += f" AND lower({category_sql()}) = ?"
-        params.append(category.strip().lower())
+        sql += f" AND {category_match_sql(1)}"
+        params.extend([category.strip().lower()] * 2)
     extra, extra_params = as_filters(profiles).sql()
     sql += extra
     params.extend(extra_params)

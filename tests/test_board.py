@@ -131,3 +131,20 @@ def test_board_tool_and_writers(conn: sqlite3.Connection, monkeypatch: pytest.Mo
     nid = b["notices"][0]["id"]
     assert tools().delete_notice(nid)["summary"] == "Aviso removido."
     assert tools().delete_goal("Reserva")["summary"] == "Objetivo removido."
+
+
+def test_budget_on_parent_and_on_subcategory(conn: sqlite3.Connection) -> None:
+    for i, (cents, cat) in enumerate([(-300000, "Financiamento > Veículo"),
+                                      (-100000, "Financiamento > Residencial")]):  # fmt: skip
+        conn.execute(
+            "INSERT INTO transactions (id, account_id, profile_id, posted_date, amount_cents, "
+            "description_raw, category, source, synced_at) "
+            "VALUES (?, 'a1', 'casa', '2026-11-04', ?, 'SINTETICO', ?, 'pluggy', 'x')",
+            (f"f{i}", cents, cat),
+        )
+    conn.commit()
+    board.set_budget(conn, "Financiamento", 5000)
+    board.set_budget(conn, "Financiamento > Veículo", 3500)
+    status = {b.category: b.spent_cents for b in board.budgets(conn, TODAY)}
+    assert status["Financiamento"] == 400000
+    assert status["Financiamento > Veículo"] == 300000

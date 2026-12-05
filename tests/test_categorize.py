@@ -214,3 +214,12 @@ def test_merchant_group_key_unifies_variants(variants: list[str]) -> None:
     from grana_mcp.analytics.queries import merchant_group_key
 
     assert len({merchant_group_key(v) for v in variants}) == 1
+
+
+def test_subcategory_name_is_normalized() -> None:
+    assert cat.make_rule("banco sintetico", "Financiamento>Veículo").category == (
+        "Financiamento > Veículo"
+    )
+    assert cat.make_rule("banco sintetico", " Financiamento  >  Veículo ").category == (
+        "Financiamento > Veículo"
+    )
