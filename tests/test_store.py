@@ -31,7 +31,7 @@ def test_existing_db_permissions_are_tightened() -> None:
 
 def test_migrations_create_all_tables_and_are_idempotent() -> None:
     conn = db.connect(config.db_path())
-    assert db.schema_version(conn) == db.LATEST_VERSION == 20
+    assert db.schema_version(conn) == db.LATEST_VERSION == 21
     tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
     assert tables >= {
         "schema_version",
@@ -56,8 +56,8 @@ def test_migrations_create_all_tables_and_are_idempotent() -> None:
     assert not tables & removed  # this fork keeps only finances
     conn.close()
     conn = db.connect(config.db_path())
-    assert db.migrate(conn) == 20
-    assert conn.execute("SELECT COUNT(*) FROM schema_version").fetchone()[0] == 20
+    assert db.migrate(conn) == 21
+    assert conn.execute("SELECT COUNT(*) FROM schema_version").fetchone()[0] == 21
 
 
 def test_salt_is_private_and_stable() -> None:
@@ -225,3 +225,22 @@ def test_people_store(monkeypatch: pytest.MonkeyPatch) -> None:
     assert all(len(h) == 64 for h in sources)
     assert [tuple(r)[:4] for r in people.all()] == [("ana", "Ana", 2, 2)]
     conn.close()
+
+
+def test_upsert_account_keeps_balance_when_source_has_none() -> None:
+    from grana_mcp.providers.base import Account
+
+    conn = db.connect(config.db_path())
+    conn.executescript(
+        "INSERT INTO profiles VALUES ('ana', 'Ana', 'x');"
+        "INSERT INTO items (id, profile_id) VALUES ('item-1', 'ana');"
+    )
+    store = db.Store(conn, b"salt")
+    synced = Account("acc", "item-1", "checking", "Conta", "****0001", "BRL",
+                     balance_cents=500_00, institution="XP")  # fmt: skip
+    store.upsert_account(synced)
+    row = conn.execute("SELECT balance_cents, balance_as_of FROM accounts").fetchone()
+    assert row["balance_cents"] == 500_00 and row["balance_as_of"]  # sync time when unknown
+    store.upsert_account(Account("acc", "item-1", "checking", "Conta", "****0001", "BRL"))
+    row = conn.execute("SELECT balance_cents, institution FROM accounts").fetchone()
+    assert (row["balance_cents"], row["institution"]) == (500_00, "XP")

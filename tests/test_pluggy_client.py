@@ -239,3 +239,14 @@ def test_investments_error_is_raised() -> None:
     fake = FakePluggy(investments_status=500)
     with fake.client() as c, pytest.raises(PluggyError):
         c.list_investments(ITEM_ID)
+
+
+def test_institution_from_transfer_number() -> None:
+    from grana_mcp.providers.pluggy import institution_from_transfer_number as inst
+
+    assert inst("102/0001/123456-7") == "XP"
+    assert inst("104/1234/000123-4") == "Caixa"
+    assert inst("33/0001/1") == "Santander"
+    assert inst("999/1/1") == "Banco 999"
+    assert inst("abc/1/1") is None
+    assert inst(None) is None

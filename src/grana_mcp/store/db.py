@@ -20,7 +20,7 @@ from typing import Literal
 from grana_mcp.config import ensure_private_dir
 from grana_mcp.providers.base import Account, Bill, Investment, Item, Transaction
 
-LATEST_VERSION = 20  # bump together with a new store/migrations/NNNN_*.sql
+LATEST_VERSION = 21  # bump together with a new store/migrations/NNNN_*.sql
 _MIGRATION_RE = re.compile(r"^(\d{4})_[a-z0-9_]+\.sql$")
 
 # Provider-owned transaction columns. Re-syncs overwrite only these; columns
@@ -165,10 +165,21 @@ class Store:
 
     def upsert_account(self, account: Account) -> None:
         self.conn.execute(
-            "INSERT INTO accounts (id, item_id, kind, name, number_masked, currency) "
-            "VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET "
+            "INSERT INTO accounts (id, item_id, kind, name, number_masked, currency, "
+            "balance_cents, credit_limit_cents, available_credit_cents, institution, "
+            "balance_as_of) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+            "ON CONFLICT(id) DO UPDATE SET "
             "item_id = excluded.item_id, kind = excluded.kind, name = excluded.name, "
-            "number_masked = excluded.number_masked, currency = excluded.currency",
+            "number_masked = excluded.number_masked, currency = excluded.currency, "
+            # A source without balances (OFX/CSV) keeps the last known snapshot.
+            "balance_cents = COALESCE(excluded.balance_cents, accounts.balance_cents), "
+            "credit_limit_cents = COALESCE(excluded.credit_limit_cents, "
+            "accounts.credit_limit_cents), "
+            "available_credit_cents = COALESCE(excluded.available_credit_cents, "
+            "accounts.available_credit_cents), "
+            "institution = COALESCE(excluded.institution, accounts.institution), "
+            "balance_as_of = CASE WHEN excluded.balance_cents IS NULL "
+            "THEN accounts.balance_as_of ELSE excluded.balance_as_of END",
             (
                 account.id,
                 account.item_id,
@@ -176,6 +187,13 @@ class Store:
                 account.name,
                 account.number_masked,
                 account.currency,
+                account.balance_cents,
+                account.credit_limit_cents,
+                account.available_credit_cents,
+                account.institution,
+                account.balance_as_of
+                if account.balance_as_of or account.balance_cents is None
+                else now_utc(),
             ),
         )
 
