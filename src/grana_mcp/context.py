@@ -205,43 +205,6 @@ def _habits(conn: sqlite3.Connection, today: date) -> list[str]:
     return lines
 
 
-def kitchen_lines(status: dict[str, Any]) -> list[str]:
-    """Diet side of the snapshot (from KitchenTools.kitchen_status)."""
-    people = status.get("people") or []
-    if not people:
-        return ["Cozinha: dieta ainda não configurada (perfis, metas e teto semanal a combinar)."]
-    parts = []
-    for p in people:
-        if p.get("missing"):
-            parts.append(f"{p['person']}: falta {', '.join(p['missing'])}")
-            continue
-        line = f"{p['person']}: {p['kcal']} kcal/dia (porção {p['portion']}x), {p['weight_kg']} kg"
-        if p.get("target_kg"):
-            line += f" -> meta {p['target_kg']} kg"
-        if p.get("trend_kg_week") is not None:
-            line += f", tendência {p['trend_kg_week']:+} kg/sem"
-        if p.get("restrictions"):
-            line += f", restrições: {p['restrictions']}"
-        parts.append(line)
-    rules = status.get("rules") or {}
-    week = status.get("this_week") or {}
-    lines = ["Dieta: " + "; ".join(parts) + "."]
-    lines.append(
-        f"Cozinha na semana: {week.get('menu')}; comida {week.get('food_spent')}"
-        + (f" de teto {rules['weekly_budget']}" if rules.get("weekly_budget") else "")
-        + f"; {week.get('delivery_orders')} delivery(s)"
-        + (
-            f" (máx. {rules['delivery_max_week']})"
-            if rules.get("delivery_max_week") is not None
-            else ""
-        )
-        + f"; plano seguido {week.get('followed_plan')}."
-    )
-    if status.get("todo"):
-        lines.append("A combinar na cozinha: " + "; ".join(status["todo"]) + ".")
-    return lines
-
-
 def build(conn: sqlite3.Connection, today: date, cards: list[dict[str, Any]]) -> str:
     last = conn.execute("SELECT MAX(finished_at) FROM sync_runs WHERE status = 'ok'").fetchone()[0]
     head = f"Retrato da casa em {today.strftime('%d/%m/%Y')}" + (

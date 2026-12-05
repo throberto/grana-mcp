@@ -1,6 +1,6 @@
 # grana-mcp
 
-<!-- mcp-name: io.github.glkwolff/grana-mcp -->
+> Fork de [glkwolff/grana-mcp](https://github.com/glkwolff/grana-mcp) focado só em finanças. Este fork remove as partes de cozinha, água, chat web e notificações do original, para que o servidor MCP não acesse a rede, e vai acrescentar investimentos (Pluggy e B3) e importação de extratos de mais bancos.
 
 Servidor MCP **open source, local e somente leitura** para finanças pessoais no Brasil. Você pergunta ao seu cliente MCP (Claude Code, Claude Desktop, Cursor etc.) coisas como *"onde gastamos mais esse mês?"* ou *"quanto está a fatura do cartão?"*, e as respostas vêm das suas próprias contas, via Open Finance, pelo [Meu Pluggy](https://meu.pluggy.ai), que é gratuito para uso pessoal.
 
@@ -17,7 +17,7 @@ Servidor MCP **open source, local e somente leitura** para finanças pessoais no
 Precisa do [uv](https://docs.astral.sh/uv/) e de Python 3.12+.
 
 ```bash
-uvx grana-mcp init
+uvx --from git+https://github.com/throberto/grana-mcp grana-mcp init
 ```
 
 O assistente explica o Meu Pluggy, abre as páginas, pede o Client ID/Secret (o secret vai para o keyring do sistema), testa a conexão e roda o primeiro sync. O passo a passo detalhado está em [docs/setup-meu-pluggy.md](docs/setup-meu-pluggy.md).
@@ -25,15 +25,15 @@ O assistente explica o Meu Pluggy, abre as páginas, pede o Client ID/Secret (o 
 Depois, adicione o servidor no seu cliente MCP. No Claude Code:
 
 ```bash
-claude mcp add grana --scope user -- uvx grana-mcp serve
+claude mcp add grana --scope user -- uvx --from git+https://github.com/throberto/grana-mcp grana-mcp serve
 ```
 
-Em outros clientes, o comando do servidor stdio é `uvx grana-mcp serve`.
+Em outros clientes, o comando do servidor stdio é `uvx --from git+https://github.com/throberto/grana-mcp grana-mcp serve`.
 
 O servidor **só lê o SQLite local** e não acessa a rede. Para manter os dados em dia, agende o sync uma vez por dia (o Meu Pluggy atualiza a cada 24 h):
 
 ```bash
-grana-mcp sync      # por exemplo, no cron: 0 7 * * * uvx grana-mcp sync
+grana-mcp sync      # por exemplo, no cron: 0 7 * * * uvx --from git+https://github.com/throberto/grana-mcp grana-mcp sync
 grana-mcp doctor    # confere credenciais, autorização, permissões e schema
 ```
 
@@ -86,10 +86,6 @@ grana-mcp import-csv fatura.csv --profile ana --format nubank-cartao
 ```
 
 Formatos de CSV: `nubank-cartao`, `nubank-conta` e `generic` (`date,description,amount`). Reimportar o mesmo arquivo não duplica. **Não importe uma conta que também é sincronizada pela Pluggy**, senão tudo conta duas vezes.
-
-## Chat no celular (opcional)
-
-`grana-mcp web serve` sobe uma página de chat em que o Claude Code responde usando só as ferramentas do grana. Ela foi feita para rodar num container Podman e ser acessada pelo celular via WireGuard, nunca exposta na internet. Veja [docs/web.md](docs/web.md).
 
 ## Software, não serviço
 

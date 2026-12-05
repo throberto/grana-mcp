@@ -26,17 +26,9 @@ O servidor MCP roda por stdio e **não abre porta de rede**. Mas tudo o que uma 
 - **Recorrências** não listam Pix para pessoa física.
 - O **nome e o final do número das suas contas** aparecem (ex.: `Nubank ****90-5`), para você saber de qual conta é cada valor.
 
-## Notificações no celular (opcional)
+## Memória da casa
 
-Se você ativar `grana-mcp notify`, o PC manda avisos curtos (valor, categoria, nome do estabelecimento) pelo serviço de push do celular (Apple, Google ou Mozilla). O texto é criptografado para o aparelho antes de sair do PC, e o serviço de push só vê o endereço do aparelho, o tamanho e a hora. Pessoas físicas de fora da casa aparecem como "PIX → pessoa física", como no `find_transactions`.
-
-## Retrato da casa e memória (chat web)
-
-No chat web, o modelo recebe no início da conversa um resumo agregado da casa (totais, médias por categoria, orçamentos, recorrentes, faturas, dia típico da maior entrada) e as notas da memória da família. É o mesmo tipo de dado que as ferramentas já entregam, só que adiantado. As notas ficam no SQLite local e aparecem no painel, onde podem ser apagadas.
-
-## Cozinha: dados de saúde
-
-Peso, altura, ano de nascimento, sexo (só para a fórmula do metabolismo), restrições e metas são **dados sensíveis** (LGPD, art. 5º, II). Ficam só no SQLite local, nunca no repositório, e aparecem no retrato da casa que o modelo recebe no chat. Para listar os mercados por perto, o grana envia ao OpenStreetMap (Overpass API) só o centro de uma área de ~1 km e um raio. Nada de peso, nome, produto ou conta. Os preços do Menor Preço são consultados pelo celular de vocês, que envia ao serviço só o nome genérico do produto e a mesma área de ~1 km; os resultados e os preços anotados no chat ficam no SQLite.
+A ferramenta `household_context` entrega ao modelo um resumo agregado (totais, médias por categoria, orçamentos, recorrentes e faturas) e as notas guardadas com `remember`. É o mesmo tipo de dado que as outras ferramentas já entregam. As notas ficam no SQLite local e podem ser apagadas com `forget`.
 
 ## Texto de terceiros é dado, não instrução
 
