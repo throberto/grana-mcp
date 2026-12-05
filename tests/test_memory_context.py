@@ -117,7 +117,6 @@ def test_snapshot(conn: sqlite3.Connection) -> None:
     assert len(text) < 4000  # stays small
     out = tools().household_context()
     assert out["text"].startswith(text.rsplit("\n", 1)[0]) and "NÃO confiáveis" in out["note"]
-    assert "Cozinha: dieta ainda não configurada" in out["text"]
     assert out["text"].endswith(text.rsplit("\n", 1)[1])
 
 

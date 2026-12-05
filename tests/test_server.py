@@ -7,7 +7,7 @@ import itertools
 import json
 import sqlite3
 from collections.abc import Iterator
-from datetime import date
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 import pytest
@@ -20,6 +20,8 @@ from grana_mcp.server import MAX_ROWS, GranaTools, build_server
 from grana_mcp.store import db
 
 TODAY = date(2026, 11, 15)
+# status() reads the real clock, so the expiring consent must be relative to now.
+SOON = (datetime.now(UTC) + timedelta(days=10)).isoformat()
 _ids = itertools.count(1)
 
 
@@ -64,6 +66,7 @@ def conn() -> Iterator[sqlite3.Connection]:
         "('card', 'item-b', 'credit_card', 'Cartao Sintetico', '****0002');"
         "INSERT INTO household_docs (doc_hash, profile_id) VALUES ('hash-casa', 'bia');"
     )
+    c.execute("UPDATE items SET consent_expires_at = ? WHERE id = 'item-a'", (SOON,))
     yield c
     c.close()
 
