@@ -23,19 +23,15 @@ dependencies = [
     "mcp==2.3.0",
     "platformdirs==4.14.5",
     "pydantic==2.14.3",
-    "starlette==1.10.0",
     "typer==0.29.1",
-    "uvicorn==0.54.0",
     "tzdata==2026.1 ; sys_platform == 'win32'",
-    "http-ece==1.2.1",
-    "py-vapid==1.9.6",
-    "cryptography==50.0.2",
 ]
 
 [project.urls]
-Homepage = "https://github.com/glkwolff/grana-mcp"
-Issues = "https://github.com/glkwolff/grana-mcp/issues"
-Privacy = "https://github.com/glkwolff/grana-mcp/blob/main/docs/privacy.md"
+Homepage = "https://github.com/throberto/grana-mcp"
+Upstream = "https://github.com/glkwolff/grana-mcp"
+Issues = "https://github.com/throberto/grana-mcp/issues"
+Privacy = "https://github.com/throberto/grana-mcp/blob/main/docs/privacy.md"
 
 [project.scripts]
 grana-mcp = "grana_mcp.cli:app"
@@ -74,6 +70,3 @@ python_version = "3.12"
 strict = true
 files = ["src", "tests"]
 
-[[tool.mypy.overrides]]
-module = ["http_ece", "py_vapid"]  # no type hints upstream
-ignore_missing_imports = true

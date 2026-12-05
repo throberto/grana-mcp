@@ -4,16 +4,12 @@ import json
 import sqlite3
 from collections.abc import Iterator
 from datetime import date
-from pathlib import Path
 
 import pytest
-from starlette.testclient import TestClient
 
 from grana_mcp import board, config, context, memory
 from grana_mcp.server import GranaTools
 from grana_mcp.store import db
-from grana_mcp.web import auth
-from grana_mcp.web import claude_runner as cr
 
 TODAY = date(2026, 11, 15)
 
@@ -143,30 +139,3 @@ def test_overview_and_explain_category(conn: sqlite3.Connection) -> None:
 
 
 # --- chat wiring ---
-
-
-def test_command_carries_snapshot_and_hides_tools(tmp_path: Path) -> None:
-    cfg = cr.RunnerConfig(claude_bin="claude", workdir=tmp_path)
-    cmd = cr.build_command(cfg, "oi", "ana", "s1", False, "RETRATO X")
-    prompt = cmd[cmd.index("--append-system-prompt") + 1]
-    assert prompt.endswith("<retrato_da_casa>\nRETRATO X\n</retrato_da_casa>")
-    hidden = cmd[cmd.index("--disallowedTools") + 1]
-    assert "mcp__grana__compare_periods" in hidden and "mcp__grana__overview" not in hidden
-    assert "</retrato_da_casa>" not in " ".join(cr.build_command(cfg, "oi", "ana", "s1", False))
-
-
-def test_memory_api(tmp_path: Path, conn: sqlite3.Connection) -> None:
-    from grana_mcp.web.app import create_app
-
-    client = TestClient(create_app(cr.RunnerConfig(claude_bin="/bin/false", workdir=tmp_path)))
-    assert client.get("/api/memory").status_code == 401
-    h = {"Authorization": f"Bearer {auth.add_user('ana')}"}
-    assert client.get("/api/memory", headers=h).json()["notes"] == []
-    added = client.post("/api/memory", json={"text": "Bia recebe dia 5"}, headers=h).json()
-    (note,) = added["notes"]
-    assert note["text"] == "Bia recebe dia 5" and note["by"] == "ana"
-    assert client.post("/api/memory", json={"text": ""}, headers=h).status_code == 400
-    assert client.post("/api/memory", content=b"[1]", headers=h).status_code == 400
-    assert client.post("/api/memory/delete", json={"id": "x"}, headers=h).status_code == 400
-    left = client.post("/api/memory/delete", json={"id": note["id"]}, headers=h).json()
-    assert left["notes"] == []

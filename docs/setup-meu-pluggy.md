@@ -36,7 +36,7 @@ Os `itemId` pertencem à aplicação que os criou: use o Client ID **da mesma ap
 ## 4. Rodar o grana-mcp
 
 ```bash
-uvx grana-mcp init        # ou: grana-mcp profile add && grana-mcp sync
+uvx --from git+https://github.com/throberto/grana-mcp grana-mcp init        # ou: grana-mcp profile add && grana-mcp sync
 grana-mcp doctor          # confere credenciais, autorização e permissões
 ```
 
