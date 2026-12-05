@@ -118,6 +118,8 @@ def profile_add(
         raise typer.Exit(1) from None
     except PluggyError as exc:
         typer.echo(f"Erro na Pluggy: {exc}. Nada foi salvo.", err=True)
+        if exc.code == "ITEM_NOT_FOUND":
+            typer.echo(ITEM_NOT_FOUND_HINT, err=True)
         raise typer.Exit(1) from None
 
     try:
@@ -727,6 +729,11 @@ def doctor(
 
 # --- init ---
 
+ITEM_NOT_FOUND_HINT = (
+    "Esse itemId não pertence à aplicação deste Client ID. Os ids que o site do Meu Pluggy "
+    "mostra (client 'meu-pluggy') não servem: no Dashboard, abra o ▶ (Demo) da SUA "
+    "aplicação, conecte o conector 'MeuPluggy' e use os ids de 'Connected Items'."
+)
 UVX_FORK = "uvx --from git+https://github.com/throberto/grana-mcp grana-mcp"
 MEU_PLUGGY_URL = "https://meu.pluggy.ai"
 DASHBOARD_URL = "https://dashboard.pluggy.ai"
