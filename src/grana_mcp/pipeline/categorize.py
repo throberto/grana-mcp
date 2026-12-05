@@ -308,6 +308,8 @@ def make_rule(
 ) -> Rule:
     pattern = (pattern or "").strip()
     category = " ".join((category or "").split())
+    # Subcategory convention: "Financiamento>Veículo" -> "Financiamento > Veículo".
+    category = " > ".join(part.strip() for part in category.split(">") if part.strip())
     if match_type not in MATCH_TYPES:
         raise RuleError(f"match_type deve ser um de {', '.join(MATCH_TYPES)}")
     if not category or len(category) > 40:

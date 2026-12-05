@@ -79,6 +79,8 @@ grana-mcp category remove 3
 
 Ou peça ao seu cliente MCP: "coloca a padaria do bairro em Mercado".
 
+**Subcategorias:** use `Categoria > Subcategoria` no nome, por exemplo `grana-mcp category add "banco do carro" "Financiamento > Veículo"`. Os resumos por categoria somam tudo em "Financiamento", e `group_by=subcategory` mostra cada tipo. O detalhe de "Financiamento" lista as subcategorias, e filtros e orçamentos aceitam tanto o pai quanto o nome completo.
+
 ## Sem Pluggy: OFX e CSV
 
 ```bash

@@ -648,3 +648,38 @@ def test_portfolio_groups_and_caveat(conn: sqlite3.Connection) -> None:
     by_source = tools().portfolio("source")
     assert {g["key"] for g in by_source["groups"]} == {"Pluggy", "B3"}
     assert {g["key"] for g in tools().portfolio("profile")["groups"]} == {"Ana", "Bia"}
+
+
+# --- subcategories ---
+
+
+def test_subcategories_roll_up_to_parent(conn: sqlite3.Connection) -> None:
+    add_tx(conn, "2026-11-03", -3000_00, "PAGAMENTO PARA BANCO SINTETICO",
+           category="Financiamento > Veículo")  # fmt: skip
+    add_tx(conn, "2026-11-04", -1000_00, "HABITACIONAL SINTETICO",
+           category="Financiamento > Residencial")  # fmt: skip
+    add_tx(conn, "2026-11-05", -200_00, category="Mercado")
+    conn.commit()
+    t = tools()
+    by_cat = {
+        g["key"]: g["amount"]["cents"] for g in t.spending_summary(group_by="category")["items"]
+    }
+    assert by_cat["Financiamento"] == 4000_00 and "Financiamento > Veículo" not in by_cat
+    by_sub = {
+        g["key"]: g["amount"]["cents"] for g in t.spending_summary(group_by="subcategory")["items"]
+    }
+    assert by_sub["Financiamento > Veículo"] == 3000_00
+    assert by_sub["Financiamento > Residencial"] == 1000_00
+    detail = t.category_detail("financiamento")
+    assert detail["total"]["cents"] == 4000_00
+    assert [s["key"] for s in detail["subcategories"]] == [
+        "Financiamento > Veículo",
+        "Financiamento > Residencial",
+    ]
+    assert t.category_detail("Financiamento > Veículo")["total"]["cents"] == 3000_00
+    assert t.category_detail("Mercado")["subcategories"] == []
+    assert t.find_transactions(category="Financiamento")["total_matches"] == 2
+    assert (
+        "Financiamento > Veículo R$ 3.000,00"
+        in t.explain_category("Financiamento")["subcategories"]
+    )

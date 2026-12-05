@@ -77,7 +77,7 @@ PERIOD_HELP = (
 )
 
 PeriodArg = str | dict[str, str]
-GroupBy = Literal["category", "merchant", "profile", "account", "person"]
+GroupBy = Literal["category", "subcategory", "merchant", "profile", "account", "person"]
 Reason = Literal["card_bill_payment", "internal_transfer", "investment", "refund_pair"]
 PortfolioGroup = Literal["type", "institution", "profile", "source"]
 INVESTMENT_TYPES = {
@@ -983,6 +983,7 @@ class GranaTools:
             "share_of_spending": f"{d['share_pct']}%" if d["share_pct"] is not None else None,
             "last_months": [f"{m['month']} {m['total']['brl']}" for m in months],
             "people": [f"{b['key']} {b['amount']['brl']}" for b in d["by_person"]],
+            "subcategories": [f"{b['key']} {b['amount']['brl']}" for b in d["subcategories"]],
             "merchants": [
                 f"{m['key']} {m['amount']['brl']} ({m['count']}x)" for m in d["merchants"][:8]
             ],
@@ -1127,8 +1128,14 @@ class GranaTools:
             prev_total = queries.spending_total(conn, prev, today, f)
             merchants = queries.spending_by(conn, p, today, "merchant", f)
             people = queries.spending_by(conn, p, today, "person", f)
+            subs = queries.spending_by(conn, p, today, "subcategory", f)
             series = queries.spending_by_month(conn, window, today, f)
         tx = self.find_transactions(category=category, period=period, limit=MAX_ROWS)
+        subcategories = (
+            [{"key": b.key, "amount": money(b.cents), "count": b.count} for b in subs]
+            if any(queries.SUBCATEGORY_SEP in b.key for b in subs)
+            else []
+        )
         return {
             "category": category,
             "period": p.as_dict(),
@@ -1139,6 +1146,7 @@ class GranaTools:
             "by_person": [
                 {"key": b.key, "amount": money(b.cents), "count": b.count} for b in people
             ],
+            "subcategories": subcategories,
             "merchants": [
                 {"key": b.key, "amount": money(b.cents), "count": b.count} for b in merchants[:15]
             ],
@@ -1177,8 +1185,10 @@ def build_server(
 
     @server.tool(
         annotations=_RO,
-        description="Gasto total no período e quebra por group_by (category, merchant, "
-        "person, profile, account): top_n (máx. 50) + 'outros'. Gasto = saídas, sem "
+        description="Gasto total no período e quebra por group_by (category, subcategory, "
+        "merchant, person, profile, account): top_n (máx. 50) + 'outros'. Subcategorias usam "
+        "'Pai > Filho' (ex.: 'Financiamento > Veículo'): category soma no pai, subcategory "
+        "mostra o nome completo. Gasto = saídas, sem "
         "pagamento de fatura, transferências internas, investimentos, estornos e lançamentos "
         "futuros. person = dono da conta. people/profiles filtram. "
         + PERIOD_HELP
