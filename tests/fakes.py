@@ -3,7 +3,8 @@
 Response shapes follow the documented API (OpenAPI at docs.pluggy.ai):
 ``POST /auth``, ``GET /items/{id}``, ``GET /accounts?itemId=``,
 ``GET /v2/transactions?accountId=`` with ``next`` cursor query strings,
-``GET /bills?accountId=`` with ``page``/``totalPages``, ``GET /identity?itemId=``
+``GET /bills?accountId=`` with ``page``/``totalPages``, ``GET /v2/investments?itemId=``
+with ``next`` cursor query strings, ``GET /identity?itemId=``
 (404 ``IDENTITY_NOT_FOUND`` unless ``identity`` is set).
 """
 
@@ -26,6 +27,7 @@ ITEM_ID = "11111111-1111-4111-8111-000000000001"
 CHECKING_ID = "22222222-2222-4222-8222-000000000001"
 CARD_ID = "22222222-2222-4222-8222-000000000002"
 CURSOR_1 = "c3ludGhldGljLWN1cnNvci0x"
+INV_CURSOR_1 = "aW52LWN1cnNvci0x"
 
 
 def load(name: str) -> Any:
@@ -51,6 +53,14 @@ class FakePluggy:
         default_factory=lambda: {CARD_ID: [load("bills_card.json")]}
     )
     bills_status: int = 200
+    # GET /v2/investments: {after cursor or "" for the first page: page body}
+    investments: dict[str, dict[str, Any]] = field(
+        default_factory=lambda: {
+            "": load("investments_page1.json"),
+            INV_CURSOR_1: load("investments_page2.json"),
+        }
+    )
+    investments_status: int = 200
     # GET /identity body (None -> documented 404 IDENTITY_NOT_FOUND)
     identity: dict[str, Any] | None = None
     identity_status: int = 200
@@ -139,6 +149,19 @@ class FakePluggy:
                 200,
                 content=json.dumps(pages[index]).encode(),
                 headers={"content-type": "application/json"},
+            )
+        if path == "/v2/investments":
+            if self.investments_status != 200:
+                return httpx.Response(
+                    self.investments_status, json={"code": self.investments_status, "message": "x"}
+                )
+            if request.url.params.get("itemId") != self.item["id"]:
+                return httpx.Response(200, json={"results": [], "next": None})
+            page = self.investments.get(request.url.params.get("after", ""))
+            if page is None:
+                return httpx.Response(200, json={"results": [], "next": None})
+            return httpx.Response(
+                200, content=json.dumps(page).encode(), headers={"content-type": "application/json"}
             )
         return httpx.Response(404, json={"code": 404, "message": "not found"})
 

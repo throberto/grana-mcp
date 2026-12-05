@@ -46,6 +46,7 @@ grana-mcp doctor    # confere credenciais, autorização, permissões e schema
 | `top_merchants` | Onde mais se gastou, em valor e em frequência |
 | `recurring_charges` | Assinaturas e cobranças mensais, com mudança de preço |
 | `card_bills` | Faturas fechadas, estimativa da fatura aberta e parcelas futuras |
+| `portfolio` | Carteira de investimentos por tipo, instituição, perfil ou origem, com taxa contratada e vencimento |
 | `excluded_items` | O que ficou fora do gasto e por quê |
 | `find_transactions` | Lançamentos individuais (no máximo 50, com filtro obrigatório) |
 | `status` | Conexões, contas, donos, último sync e validade da autorização |
@@ -86,6 +87,18 @@ grana-mcp import-csv fatura.csv --profile ana --format nubank-cartao
 ```
 
 Formatos de CSV: `nubank-cartao`, `nubank-conta` e `generic` (`date,description,amount`). Reimportar o mesmo arquivo não duplica. **Não importe uma conta que também é sincronizada pela Pluggy**, senão tudo conta duas vezes.
+
+## Investimentos
+
+O `grana-mcp sync` também lê as posições de investimento de cada conexão (Pluggy, `GET /v2/investments`). Pela Open Finance vêm o valor bruto e o líquido, a quantidade, a taxa contratada, o indexador e o vencimento. A rentabilidade medida não vem.
+
+Para a carteira de uma corretora que a Open Finance não traz por completo, importe a planilha de **Posição** da Área do Investidor da B3 (investidor.b3.com.br, Extratos > Posição > Baixar Excel):
+
+```bash
+grana-mcp import-b3 posicao.xlsx --profile ana --date 2026-12-04
+```
+
+Cada importação substitui a anterior do mesmo perfil. As colunas são lidas pelo nome, e abas sem cabeçalho reconhecível são ignoradas. Se a mesma corretora vier pela Pluggy e pela B3, o `portfolio` avisa que pode haver posição contada duas vezes.
 
 ## Software, não serviço
 

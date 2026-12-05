@@ -34,7 +34,7 @@ from grana_mcp.pipeline.categorize import (
 )
 from grana_mcp.pipeline.dedupe import DedupeResult, run_dedupe
 from grana_mcp.privacy.documents import parse_document
-from grana_mcp.providers import ofx
+from grana_mcp.providers import b3, ofx
 from grana_mcp.providers.base import Item
 from grana_mcp.providers.pluggy import PluggyAuthError, PluggyClient, PluggyError
 from grana_mcp.store import db
@@ -223,7 +223,8 @@ def sync(
         typer.echo(
             f"[{p.id}] ok: {r.items} item(ns), {r.accounts} conta(s), {r.fetched} transações "
             f"lidas; {r.new} novas, {r.updated} atualizadas, {r.deleted} removidas; "
-            f"faturas fechadas: {r.bills_new} novas, {r.bills_updated} atualizadas."
+            f"faturas fechadas: {r.bills_new} novas, {r.bills_updated} atualizadas; "
+            f"{r.investments} investimento(s)."
         )
         if r.sign_mismatches:
             typer.echo(
@@ -579,6 +580,41 @@ def import_ofx(
         typer.echo(f"Não consegui ler o OFX: {exc}", err=True)
         raise typer.Exit(1) from None
     _import_statement(stmt, config.slugify(profile), person)
+
+
+@app.command("import-b3")
+def import_b3(
+    path: Path,
+    profile: Annotated[str, typer.Option(help="Perfil dono da carteira (ex.: ana).")],
+    as_of: Annotated[
+        str | None,
+        typer.Option("--date", help="Data da posição, AAAA-MM-DD (padrão: hoje)."),
+    ] = None,
+) -> None:
+    """Importa a planilha de Posição da Área do Investidor da B3 (.xlsx). Sem rede.
+
+    Cada importação substitui a anterior do mesmo perfil. Baixe em investidor.b3.com.br,
+    Extratos > Posição > Baixar Excel.
+    """
+    try:
+        when = date.fromisoformat(as_of) if as_of else today_sp()
+    except ValueError:
+        typer.echo("--date deve estar no formato AAAA-MM-DD.", err=True)
+        raise typer.Exit(1) from None
+    try:
+        pos = b3.parse_position(path, when)
+    except b3.B3FormatError as exc:
+        typer.echo(f"Não consegui ler a planilha da B3: {exc}", err=True)
+        raise typer.Exit(1) from None
+    slug = config.slugify(profile)
+    with store_session() as store:
+        cfg = config.get_profile(slug)
+        store.upsert_profile(slug, cfg.display_name if cfg else slug)
+        n = store.replace_investments(slug, "b3", None, pos.investments)
+        store.conn.commit()
+    typer.echo(f"{n} posição(ões) importada(s) de: {', '.join(pos.sheets_read)}.")
+    if pos.sheets_skipped:
+        typer.echo(f"Abas ignoradas: {', '.join(pos.sheets_skipped)}.")
 
 
 @app.command("import-csv")

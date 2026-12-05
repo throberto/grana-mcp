@@ -1,0 +1,39 @@
+{
+  "results": [
+    {
+      "id": "33333333-3333-4333-8333-000000000001",
+      "itemId": "11111111-1111-4111-8111-000000000001",
+      "name": "CDB BANCO SINTETICO",
+      "code": "CDB123SINT",
+      "type": "FIXED_INCOME",
+      "subtype": "CDB",
+      "status": "ACTIVE",
+      "quantity": 10,
+      "value": 1052.3456,
+      "amount": 10523.456,
+      "balance": 10101.10,
+      "amountOriginal": 10000,
+      "amountProfit": null,
+      "rate": 110,
+      "rateType": "CDI",
+      "fixedAnnualRate": null,
+      "dueDate": "2028-06-15T00:00:00.000Z",
+      "date": "2026-11-14T00:00:00.000Z",
+      "currencyCode": "BRL"
+    },
+    {
+      "id": "33333333-3333-4333-8333-000000000002",
+      "itemId": "11111111-1111-4111-8111-000000000001",
+      "name": "FUNDO SINTETICO MULTIMERCADO",
+      "code": "00.000.000/0001-00",
+      "type": "MUTUAL_FUND",
+      "subtype": "MULTIMARKET_FUND",
+      "status": "ACTIVE",
+      "quantity": 123.456789,
+      "amount": 2500.5,
+      "balance": 2480.25,
+      "date": "2026-11-14T00:00:00.000Z"
+    }
+  ],
+  "next": "?itemId=11111111-1111-4111-8111-000000000001&after=aW52LWN1cnNvci0x"
+}
