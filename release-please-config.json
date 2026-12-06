@@ -1,0 +1,27 @@
+{
+  "$schema": "https://raw.githubusercontent.com/googleapis/release-please/main/schemas/config.json",
+  "packages": {
+    ".": {
+      "release-type": "python",
+      "package-name": "grana-mcp",
+      "bump-minor-pre-major": true,
+      "include-component-in-tag": false,
+      "changelog-sections": [
+        {"type": "feat", "section": "Novidades"},
+        {"type": "fix", "section": "Correções"},
+        {"type": "perf", "section": "Desempenho"},
+        {"type": "revert", "section": "Reversões"},
+        {"type": "docs", "section": "Documentação"},
+        {"type": "refactor", "section": "Refatoração", "hidden": true},
+        {"type": "test", "section": "Testes", "hidden": true},
+        {"type": "build", "section": "Build", "hidden": true},
+        {"type": "ci", "section": "CI", "hidden": true},
+        {"type": "chore", "section": "Manutenção", "hidden": true}
+      ],
+      "extra-files": [
+        {"type": "generic", "path": "src/grana_mcp/__init__.py"},
+        {"type": "toml", "path": "uv.lock", "jsonpath": "$.package[?(@.name.value=='grana-mcp')].version"}
+      ]
+    }
+  }
+}

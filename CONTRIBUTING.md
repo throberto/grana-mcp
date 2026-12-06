@@ -51,6 +51,24 @@ Mudança incompatível: `feat!: ...` e um rodapé `BREAKING CHANGE: ...`.
 
 Os PRs são mergeados com **squash**, então o título do PR vira o commit na `main`. O CI confere se o título segue o formato.
 
+## Versões e releases
+
+O projeto segue [SemVer](https://semver.org/lang/pt-BR/) e o release é automático com o [release-please](https://github.com/googleapis/release-please-action):
+
+1. A cada merge na `main`, o release-please abre ou atualiza um PR "chore(main): release X.Y.Z" com o `CHANGELOG.md` e a versão nova em `pyproject.toml`, `src/grana_mcp/__init__.py` e `uv.lock`.
+2. Quando esse PR é mergeado, ele cria a tag `vX.Y.Z` e o release no GitHub.
+
+Como o tipo do commit decide a versão (antes da 1.0):
+
+| Commit | Versão |
+|---|---|
+| `fix:`, `perf:` | patch (0.1.0 → 0.1.1) |
+| `feat:` | minor (0.1.0 → 0.2.0) |
+| `feat!:` ou `BREAKING CHANGE:` | minor enquanto for 0.x; major depois da 1.0 |
+| `docs:`, `refactor:`, `test:`, `ci:`, `chore:` | não gera release sozinho |
+
+Não edite a versão nem o `CHANGELOG.md` à mão.
+
 ## Fluxo
 
 1. Abra (ou escolha) uma issue. Cada melhoria é uma issue com rótulos (`pluggy`, `investimentos`, `cartao`, `categorias`, `esforco-baixo`, `esforco-medio`).
