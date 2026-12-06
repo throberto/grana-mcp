@@ -16,7 +16,13 @@
       "status": "POSTED",
       "operationType": null,
       "paymentData": null,
-      "creditCardMetadata": {"installmentNumber": 1, "totalInstallments": 3, "purchaseDate": "2026-10-03", "billId": null},
+      "creditCardMetadata": {
+        "installmentNumber": 1,
+        "totalInstallments": 3,
+        "cardNumber": "****0000",
+        "purchaseDate": "2026-10-03",
+        "billId": null
+      },
       "merchant": null,
       "providerId": null,
       "createdAt": "2026-10-04T06:00:00.000Z",
@@ -61,7 +67,9 @@
       "status": "POSTED",
       "operationType": null,
       "paymentData": null,
-      "creditCardMetadata": null,
+      "creditCardMetadata": {
+        "cardNumber": "XXXX XXXX XXXX 9999"
+      },
       "merchant": null,
       "providerId": null,
       "createdAt": "2026-10-12T10:00:00.000Z",

@@ -24,6 +24,7 @@ from dataclasses import dataclass
 from datetime import date, timedelta
 from itertools import pairwise
 
+from grana_mcp.analytics import queries
 from grana_mcp.pipeline.categorize import norm
 from grana_mcp.privacy.redact import looks_like_person_transfer
 
@@ -135,12 +136,10 @@ def load_charges(
     """Spending rows of the last 400 days (no installments, no excluded, not future)."""
     start = today - timedelta(days=400)
     rows = conn.execute(
-        "SELECT t.posted_date, t.amount_cents, t.description_clean, t.description_raw, "
+        "SELECT t.posted_date, t.amount_cents, t.description_clean, t.description_raw, "  # noqa: S608
         "COALESCE(t.category, 'Outros') AS category, t.counterpart_doc_type, "
         "t.counterpart_doc_hash, t.operation_type "
-        "FROM transactions t LEFT JOIN accounts a ON a.id = t.account_id "
-        "LEFT JOIN people pe ON pe.id = a.owner_person_id "
-        "LEFT JOIN profiles p ON p.id = t.profile_id "
+        f"FROM {queries.TX_FROM} "
         "WHERE t.amount_cents < 0 AND t.excluded_reason IS NULL "
         "AND t.installment_total IS NULL AND t.posted_date >= ? AND t.posted_date <= ?"
         + where_extra,

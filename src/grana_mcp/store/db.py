@@ -20,7 +20,7 @@ from typing import Literal
 from grana_mcp.config import ensure_private_dir
 from grana_mcp.providers.base import Account, Bill, Investment, Item, Transaction
 
-LATEST_VERSION = 21  # bump together with a new store/migrations/NNNN_*.sql
+LATEST_VERSION = 22  # bump together with a new store/migrations/NNNN_*.sql
 _MIGRATION_RE = re.compile(r"^(\d{4})_[a-z0-9_]+\.sql$")
 
 # Provider-owned transaction columns. Re-syncs overwrite only these; columns
@@ -40,6 +40,7 @@ _TX_PROVIDER_COLUMNS = (
     "counterpart_doc_type",
     "status",
     "operation_type",
+    "card_number",
 )
 
 
@@ -224,6 +225,7 @@ class Store:
                 doc_type(tx.counterpart_doc),
                 tx.status,
                 tx.operation_type,
+                tx.card_number,
             )
             existing = self.conn.execute(
                 f"SELECT {cols} FROM transactions WHERE id = ?",  # noqa: S608 - constant columns
@@ -522,6 +524,35 @@ class People:
             "UPDATE accounts SET owner_person_id = ? WHERE id = ?", (person_id, account_id)
         )
         self._attach_identity_docs()
+
+    def cards(self) -> list[sqlite3.Row]:
+        """Cards seen on card transactions (last 4 digits) and who owns each one."""
+        return self.conn.execute(
+            "SELECT t.account_id, t.card_number, a.name, a.number_masked, "
+            "COUNT(*) AS n, MAX(t.posted_date) AS last_date, co.person_id, "
+            "pe.display_name AS person_name, ape.display_name AS account_owner "
+            "FROM transactions t JOIN accounts a ON a.id = t.account_id "
+            "LEFT JOIN card_owners co ON co.account_id = t.account_id "
+            "AND co.card_number = t.card_number "
+            "LEFT JOIN people pe ON pe.id = co.person_id "
+            "LEFT JOIN people ape ON ape.id = a.owner_person_id "
+            "WHERE t.card_number IS NOT NULL "
+            "GROUP BY t.account_id, t.card_number ORDER BY a.name, t.account_id, t.card_number"
+        ).fetchall()
+
+    def assign_card(self, account_id: str, card_number: str, person_id: str | None) -> None:
+        """Owner of one card of a card account; ``None`` falls back to the account owner."""
+        if person_id is None:
+            self.conn.execute(
+                "DELETE FROM card_owners WHERE account_id = ? AND card_number = ?",
+                (account_id, card_number),
+            )
+            return
+        self.conn.execute(
+            "INSERT INTO card_owners (account_id, card_number, person_id) VALUES (?, ?, ?) "
+            "ON CONFLICT(account_id, card_number) DO UPDATE SET person_id = excluded.person_id",
+            (account_id, card_number, person_id),
+        )
 
     def add_doc(self, digits: str, *, person_id: str | None, profile_id: str | None = None) -> bool:
         """Store the salted hash of a household CPF/CNPJ. Returns False if it existed

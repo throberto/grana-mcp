@@ -239,3 +239,15 @@ def test_sync_stores_account_balances(store: db.Store) -> None:
         "SELECT balance_cents FROM accounts WHERE kind = 'checking'"
     ).fetchone()[0]
     assert new == 25000
+
+
+def test_sync_stores_card_last4_only(store: db.Store) -> None:
+    fake = FakePluggy()
+    with fake.client() as c:
+        sync_profile(store, c, PROFILE, today=TODAY)
+    cards = dict(
+        store.conn.execute(
+            "SELECT id, card_number FROM transactions WHERE account_id = ?", (CARD_ID,)
+        ).fetchall()
+    )
+    assert sorted(v for v in cards.values() if v) == ["0000", "9999"]

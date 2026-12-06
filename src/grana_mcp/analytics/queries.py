@@ -5,9 +5,9 @@ inside the period and not after ``today`` (future-dated rows are scheduled card
 installments, reported only by ``card_bills``). Amounts returned here are
 positive cents of spending.
 
-Person of a row = owner of its account (``accounts.owner_person_id``); when the
-account has no owner, the row's profile stands for the person (one person per
-profile, the pre-v3 behavior).
+Person of a row = owner of the card used (``card_owners``, for additional cards),
+else owner of its account (``accounts.owner_person_id``); when neither is set, the
+row's profile stands for the person (one person per profile, the pre-v3 behavior).
 """
 
 from __future__ import annotations
@@ -118,11 +118,14 @@ def account_label(name: str | None, number_masked: str | None) -> str:
 
 # Every spending/listing query reads FROM this, so person/profile/account are
 # always available as pe.*, p.*, a.*.
-TX_FROM = (
-    "transactions t LEFT JOIN accounts a ON a.id = t.account_id "
-    "LEFT JOIN people pe ON pe.id = a.owner_person_id "
+TX_PEOPLE_JOIN = (
+    "LEFT JOIN accounts a ON a.id = t.account_id "
+    "LEFT JOIN card_owners co ON co.account_id = t.account_id "
+    "AND co.card_number = t.card_number "
+    "LEFT JOIN people pe ON pe.id = COALESCE(co.person_id, a.owner_person_id) "
     "LEFT JOIN profiles p ON p.id = t.profile_id"
 )
+TX_FROM = "transactions t " + TX_PEOPLE_JOIN
 PERSON_SQL = "COALESCE(pe.display_name, p.display_name, t.profile_id)"
 
 
@@ -438,6 +441,20 @@ def card_accounts(conn: sqlite3.Connection, account: str | None = None) -> list[
         if r["id"] == account.strip()
         or needle in f"{r['name'] or ''} {r['number_masked'] or ''} {r['owner'] or ''}".lower()
     ]
+
+
+def card_purchases_by_card(
+    conn: sqlite3.Connection, account_id: str, after: date | None, today: date
+) -> list[sqlite3.Row]:
+    """Purchases of a card account per card used (additional cards), after ``after``."""
+    return conn.execute(
+        f"SELECT t.card_number, {PERSON_SQL} AS person, "  # noqa: S608 - constant SQL
+        "-SUM(t.amount_cents) AS cents, COUNT(*) AS n "
+        f"FROM {TX_FROM} WHERE t.account_id = ? AND t.amount_cents < 0 "
+        "AND t.excluded_reason IS NULL AND t.posted_date > ? AND t.posted_date <= ? "
+        "GROUP BY t.card_number, person ORDER BY cents DESC",
+        (account_id, (after or date.min).isoformat(), today.isoformat()),
+    ).fetchall()
 
 
 def card_transactions(conn: sqlite3.Connection, account_id: str) -> list[CardTx]:

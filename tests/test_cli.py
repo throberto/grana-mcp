@@ -279,3 +279,26 @@ def test_sync_if_updated_only_when_pluggy_refreshed(fake: FakePluggy) -> None:
             assert changed_items(store, client, profile, tomorrow) == [ITEM_ID]
     finally:
         store.conn.close()
+
+
+def test_card_commands(fake: FakePluggy) -> None:
+    _synced(fake)
+    listed = runner.invoke(cli.app, ["card", "list"]).output
+    assert "final 0000" in listed and "final 9999" in listed and "dono da conta" in listed
+    runner.invoke(cli.app, ["person", "add", "Mae Sintetica"])
+    ok = runner.invoke(cli.app, ["card", "assign", "9999", "mae sintetica"])
+    assert ok.exit_code == 0, ok.output
+    assert "final 9999 -> mae-sintetica" in ok.output and "limpeza:" in ok.output
+    assert "Mae Sintetica" in runner.invoke(cli.app, ["card", "list"]).output
+    missing = runner.invoke(cli.app, ["card", "assign", "1234", "mae-sintetica"])
+    assert missing.exit_code == 1 and "não encontrado" in missing.output
+    nobody = runner.invoke(cli.app, ["card", "assign", "9999", "ninguem"])
+    assert nobody.exit_code == 1 and "não existe" in nobody.output
+    back = runner.invoke(cli.app, ["card", "assign", "9999", "-"])
+    assert back.exit_code == 0 and "dono da conta" in back.output
+    assert "Mae Sintetica" not in runner.invoke(cli.app, ["card", "list"]).output
+
+
+def test_card_list_empty(fake: FakePluggy) -> None:
+    _add_profile()
+    assert "Nenhum final de cartão" in runner.invoke(cli.app, ["card", "list"]).output
