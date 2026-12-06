@@ -96,9 +96,9 @@ Fase 3 (implementado, ver "Limpeza (dedupe)" abaixo): débito em conta com `cate
 - **Campos:** `creditCardMetadata.installmentNumber` e `creditCardMetadata.totalInstallments` [TX], [OAS]. Também há `purchaseDate` e `paymentType` (`SINGLE` | `INSTALLMENT`, só Open Finance) [OAS]. `totalAmount` só vem em conectores diretos [TX].
 - **Comportamento:** cada banco publica as parcelas de um jeito (todas de uma vez ou mês a mês). As parcelas futuras podem vir `PENDING` e com data futura [INST], [TX]. Para o U5 (parcela no mês em que é cobrada), usamos o `date` de cada parcela.
 
-### Cartão usado (adicionais)
+### Cartões adicionais
 
-- **Campo:** `creditCardMetadata.cardNumber`, "o número do cartão associado à transação", que "pode ser diferente do da conta se a compra foi feita com um cartão adicional ou virtual" [TX] (consultado em 06/12/2026). O exemplo da documentação é `"1234"`.
+- **Campo:** `creditCardMetadata.cardNumber`, "o número do cartão associado à transação", que "pode ser diferente do da conta se a compra foi feita com um cartão adicional ou virtual" [TX]. O exemplo da documentação é `"1234"`.
 - **Armazenamento:** só os 4 últimos dígitos, em `transactions.card_number`. O resto é descartado.
 - **Uso:** `grana-mcp card assign <final> <pessoa>` grava o dono do cartão em `card_owners`. A pessoa de uma compra é o dono do cartão; sem atribuição, vale o dono da conta.
 - **NÃO VERIFICADO:** se cada banco preenche o campo pela Open Finance. Sem ele, `card list` fica vazio e tudo continua com o dono da conta.
