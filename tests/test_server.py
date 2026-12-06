@@ -344,7 +344,7 @@ def test_card_bills(conn: sqlite3.Connection) -> None:
     assert len(tools().card_bills(account="sintetico")["cards"]) == 1
 
 
-def test_card_bills_by_bank_bill_month(conn: sqlite3.Connection) -> None:
+def test_card_bills_by_closed_bill_marks(conn: sqlite3.Connection) -> None:
     conn.executescript(
         "INSERT INTO people (id, display_name, created_at) VALUES ('mae', 'Mae', 'x');"
         "INSERT INTO card_owners VALUES ('card', '9999', 'mae');"
@@ -354,7 +354,7 @@ def test_card_bills_by_bank_bill_month(conn: sqlite3.Connection) -> None:
     on_b1 = add_tx(conn, "2026-11-03", -50_00, account="card", profile="bia")
     a = add_tx(conn, "2026-11-05", -60_00, "LOJA SINTETICA", account="card", profile="bia")
     b = add_tx(conn, "2026-11-20", -25_00, "PARCELA SINTETICA", account="card", profile="bia")
-    later = add_tx(conn, "2026-11-14", -40_00, account="card", profile="bia")
+    later = add_tx(conn, "2026-12-05", -40_00, account="card", profile="bia")
     for tx_id, month, bill, card in (
         (on_b1, "2026-11", "b1", "0002"),
         (a, "2026-12", None, "9999"),
@@ -369,7 +369,7 @@ def test_card_bills_by_bank_bill_month(conn: sqlite3.Connection) -> None:
     out = tools().card_bills(items=True)
     card = out["cards"][0]
     est = card["open_bill_estimate"]
-    assert (est["method"], est["bill_month"]) == ("bill_month", "2026-12")
+    assert (est["method"], est["next_closing_estimate"]) == ("bill_id", "2026-12-03")
     assert est["estimated"]["cents"] == 85_00
     assert [(i["description"], i["person"], i["card"]) for i in card["open_bill_items"]] == [
         ("LOJA SINTETICA", "Mae", "final 9999"),
@@ -379,7 +379,7 @@ def test_card_bills_by_bank_bill_month(conn: sqlite3.Connection) -> None:
         ("Mae", 60_00),
         ("Bia", 25_00),
     ]
-    assert card["scheduled_installments"][0]["month"] == "2027-01"
+    assert card["scheduled_installments"][0]["month"] == "2026-12"
     assert "fatura aberta R$ 85,00" in out["summary"]
     assert "open_bill_items" not in tools().card_bills()["cards"][0]
 

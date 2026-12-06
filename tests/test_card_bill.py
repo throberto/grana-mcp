@@ -7,6 +7,7 @@ from datetime import date
 from grana_mcp.analytics.card_bill import (
     CardTx,
     ClosedBill,
+    add_month,
     estimate_open_bill,
     last_closed_bill,
     scheduled_by_month,
@@ -112,32 +113,48 @@ def btx(
     return CardTx(i, d, cents, op, None, None, month, bill)
 
 
-def test_open_bill_by_bank_bill_month() -> None:
+def test_open_bill_by_bank_closed_bill_marks() -> None:
     txs = [
-        btx("old", date(2026, 11, 2), -999_00, "2026-11", "b2"),
-        btx("closing-day", CLOSING, -10_00, "2026-11", "b2"),  # the bank put it on b2
+        btx("linked-a", date(2026, 10, 30), -20_00, "2026-10", "b2"),
+        btx("linked-b", date(2026, 11, 1), -30_00, "2026-11", "b2"),  # month is not the bill
+        btx("pending-dup", date(2026, 10, 31), -48_00, "2026-11"),
+        btx("closing-day", CLOSING, -10_00, "2026-11"),  # not on b2: next bill
+        btx("p1", date(2026, 11, 5), -20_00, "2026-11"),
+        btx("inst", date(2026, 11, 28), -15_00, "2026-11"),
+        btx("inst-next", date(2026, 12, 3), -15_00, "2026-12"),
+        btx("inst2", date(2027, 1, 3), -15_00, "2027-01"),
         btx("settle", date(2026, 11, 10), 100_00, "2026-11", "b2", op="PAGAMENTO_FATURA"),
-        btx("p1", date(2026, 11, 5), -20_00, "2026-12"),
-        btx("late", date(2026, 11, 14), -40_00, "2027-01"),  # bank moved it to the next bill
-        btx("inst", date(2026, 11, 28), -15_00, "2026-12"),  # future installment, this bill
-        btx("inst2", date(2026, 12, 28), -15_00, "2027-01"),
-        btx("early", date(2026, 11, 12), 7_00, "2026-12", op="PAGAMENTO_FATURA"),
-        btx("refund", date(2026, 11, 13), 2_00, "2026-12"),
-        btx("no-month", date(2026, 11, 6), -3_00, None),  # falls back to dates
+        btx("early", date(2026, 11, 12), 7_00, "2026-11", op="PAGAMENTO_FATURA"),
+        btx("refund", date(2026, 11, 13), 2_00, "2026-11"),
     ]
     est = estimate_open_bill(txs, [OLDER, PREV], TODAY)
-    assert est.bill_month == "2026-12"
+    assert est.by_bank and est.next_closing_date == date(2026, 12, 3)
     assert est.previous_bill_payment_id == "settle"
-    assert (est.purchases_cents, est.n_purchases) == (38_00, 3)
+    assert (est.purchases_cents, est.n_purchases) == (45_00, 3)
     assert est.early_payments_cents == 7_00 and est.other_credits_cents == 2_00
-    assert est.estimated_cents == 38_00 - 7_00 - 2_00
-    assert sorted(est.item_ids) == ["early", "inst", "no-month", "p1", "refund"]
-    assert est.scheduled_by_month == {"2027-01": (55_00, 2)}
-    assert est.caveats[0].startswith("Valor pelo mês de fatura")
+    assert est.estimated_cents == 45_00 - 7_00 - 2_00
+    assert sorted(est.item_ids) == ["closing-day", "early", "inst", "p1", "refund"]
+    assert est.scheduled_by_month == {"2026-12": (15_00, 1), "2027-01": (15_00, 1)}
+    assert est.unbilled_before_closing == 1
+    assert est.caveats[0].startswith("1 compra(s) anteriores ao fechamento")
+    assert any(c.startswith("Compras que o banco ainda não pôs") for c in est.caveats)
 
 
-def test_without_bill_month_keeps_the_date_estimate() -> None:
+def test_previous_bill_not_due_yet() -> None:
+    txs = [btx("old", date(2026, 11, 1), -100_00, None, "b2"), btx("p", CLOSING, -5_00, None)]
+    est = estimate_open_bill(txs, [PREV], date(2026, 11, 5))
+    assert est.estimated_cents == 5_00
+    assert est.caveats[0] == (
+        "A fatura anterior vence em 10/11 e ainda não aparece paga; ela não entra na fatura aberta."
+    )
+
+
+def test_add_month_clamps_the_day() -> None:
+    assert add_month(date(2026, 1, 31)) == date(2026, 2, 28)
+    assert add_month(date(2026, 12, 3)) == date(2027, 1, 3)
+
+
+def test_without_closed_bill_marks_keeps_the_date_estimate() -> None:
     est = estimate_open_bill([tx("p", date(2026, 11, 5), -20_00)], [PREV], TODAY)
-    assert est.bill_month is None and est.item_ids == ["p"]
+    assert not est.by_bank and est.item_ids == ["p"]
     assert any(c.startswith("Estimativa") for c in est.caveats)
-    assert not any(c.startswith("Valor pelo mês") for c in est.caveats)

@@ -164,20 +164,22 @@ Tabelas `bills` e `bill_payments` (migração v2). Upsert pelo `id` da fatura; o
 
 | Interno | Pluggy | Open Finance | Status |
 |---|---|---|---|
-| `transactions.bill_month` | `creditCardMetadata.billForecastDate` (`AAAA-MM`) [CHG] | `CreditCardAccountsTransaction.billForecastDate`, obrigatório: "mês e ano em que a transação/parcela será faturada, podendo ser uma fatura aberta, futura ou fechada" [OFB-CC24] | Numa conexão Meu Pluggy real, veio em `creditCardMetadata`, no formato `AAAA-MM`, em todas as transações do cartão. |
-| `transactions.bill_id` | `creditCardMetadata.billId` [TX] | `billId`: a fatura onde a transação consta, "apenas para casos de transação em fatura fechada" [OFB-CC24] | Veio só nas transações de faturas fechadas. |
+| `transactions.bill_month` | `creditCardMetadata.billForecastDate` (`AAAA-MM`) [CHG] | `CreditCardAccountsTransaction.billForecastDate`, obrigatório: "mês e ano em que a transação/parcela será faturada, podendo ser uma fatura aberta, futura ou fechada" [OFB-CC24] | Numa conexão Meu Pluggy real, veio em `creditCardMetadata`, no formato `AAAA-MM`, em todas as transações do cartão, mas não identifica a fatura: uma mesma fatura fechada tinha compras com dois meses diferentes. Gravado; não é usado. |
+| `transactions.bill_id` | `creditCardMetadata.billId` [TX] | `billId`: a fatura onde a transação consta, "apenas para casos de transação em fatura fechada" [OFB-CC24] | Veio só nas transações de faturas fechadas, com o mesmo `id` do `GET /bills`. É o que separa a fatura aberta. |
 | (não gravado) | `creditCardMetadata.billPostDate` (`AAAA-MM-DD`) [CHG] | `billPostDate`: data em que a transação entrou na fatura; `0001-01-01` enquanto não entrou [OFB-CC24] | Veio em todas as transações; não é usado. |
 | (não gravado) | `billClosingDate` na transação [CHG] | Não existe na transação, só na fatura | **Não veio** nas transações da conexão real. Não é usado. |
 
-- `billForecastDate` entrou na especificação na versão 2.4.0-beta.2 e não existe na 2.3.1, a última estável. A Pluggy diz que segue a especificação do Open Finance [CHG], mas a documentação dela não explica de onde vem o mês quando a instituição ainda não o manda. Por isso o `card_bills` avisa em `caveats` que o valor ainda pode mudar até o fechamento.
-- O changelog avisa que esses campos só vêm em conexões criadas depois da implementação e não são retroativos [CHG]. Sem eles, a fatura aberta continua estimada pelas datas.
+- `billForecastDate` entrou na especificação na versão 2.4.0-beta.2 e não existe na 2.3.1, a última estável. A Pluggy diz que segue a especificação do Open Finance [CHG], mas a documentação dela não explica de onde vem o mês quando a instituição ainda não o manda.
+- O changelog avisa que esses campos só vêm em conexões criadas depois da implementação e não são retroativos [CHG]. Sem `billId`, a fatura aberta continua estimada pelas datas.
 - `bill_month` ignora valores fora de `AAAA-MM` e anos antes de 2000 (datas fictícias).
 
 ### Fatura aberta
 
 Implementada em `analytics/card_bill.py` (funções puras, testes em `tests/test_card_bill.py`).
 
-**Pelo mês da fatura (exata).** Quando há compras feitas depois do último fechamento, com `bill_month` e sem `bill_id`, a fatura aberta é o menor `bill_month` entre elas. Fazem parte dela todas as transações desse mês ainda sem `bill_id`, inclusive parcelas com data futura. O pagamento da fatura anterior é procurado como no passo 3 abaixo, mesmo que o banco o liste na fatura anterior, e fica de fora. As parcelas futuras saem agrupadas pelo `bill_month` delas. `card_bills` mostra `method: "bill_month"`, e `items=true` lista as compras. Transações sem `bill_month` seguem as regras por data.
+**Pelas compras já faturadas (`method: "bill_id"`).** Quando alguma transação do cartão tem `bill_id`, o banco está marcando quais compras já estão numa fatura fechada. A fatura aberta são as transações **sem** `bill_id` do último fechamento até a véspera do próximo, estimado como o último fechamento mais um mês. Parcelas com data futura nesse intervalo entram; as seguintes saem agrupadas pelo mês da data. Isso também resolve as compras do dia do fechamento: se não estão na fatura que fechou, estão na aberta. O pagamento da fatura anterior é procurado como no passo 3 abaixo, mesmo que o banco o liste na fatura anterior, e fica de fora. Compras sem `bill_id` com data antes do fechamento ficam de fora e são contadas em `caveats`: numa conexão real, era a cópia pendente de uma compra já lançada na fatura fechada. Se a fatura anterior ainda não venceu e não aparece paga, `caveats` diz isso em vez de acusar pagamento não encontrado. `items=true` lista as compras.
+
+**Por que não o `bill_month`.** Numa conexão real, uma mesma fatura fechada tinha compras com `billForecastDate` de dois meses diferentes, e as compras da fatura aberta tinham o mesmo mês das últimas da fatura fechada. O campo fica gravado, mas não decide a fatura.
 
 **Estimativa pelas datas.** Regra validada pelo usuário contra o app do banco:
 

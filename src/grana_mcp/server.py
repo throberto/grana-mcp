@@ -922,12 +922,14 @@ class GranaTools:
                         "owner": sanitize_text(a["owner"]),
                         "closed_bills": closed,
                         "open_bill_estimate": {
-                            "method": "bill_month" if est.bill_month else "closing_date",
-                            "bill_month": est.bill_month,
+                            "method": "bill_id" if est.by_bank else "closing_date",
+                            "next_closing_estimate": est.next_closing_date.isoformat()
+                            if est.by_bank and est.next_closing_date
+                            else None,
                             "closing_date_used": est.closing_date.isoformat()
                             if est.closing_date
                             else None,
-                            "period_to": None if est.bill_month else today.isoformat(),
+                            "period_to": None if est.by_bank else today.isoformat(),
                             "purchases": money(est.purchases_cents),
                             "n_purchases": est.n_purchases,
                             "early_payments": money(est.early_payments_cents),
@@ -957,7 +959,7 @@ class GranaTools:
         parts = []
         for c in cards:
             e = c["open_bill_estimate"]["estimated"]
-            exact = c["open_bill_estimate"]["method"] == "bill_month"
+            exact = c["open_bill_estimate"]["method"] == "bill_id"
             value = (e["brl"] if exact else f"~{e['brl']}") if e else "sem estimativa"
             parts.append(f"{c['account']}: fatura aberta {value}")
         summary = "; ".join(parts) if parts else "Nenhum cartão de crédito encontrado"
@@ -1515,15 +1517,16 @@ def build_server(
 
     @server.tool(
         annotations=_RO,
-        description="Faturas de cartão: últimas faturas fechadas, valor da fatura aberta e "
-        "parcelas futuras por mês (o mês da fatura, quando o banco informa), com ressalvas em "
-        "'caveats'. Quando o banco informa o mês "
-        "de fatura de cada compra, a fatura aberta é exata (method 'bill_month'); senão é "
-        "estimada pelas compras desde o fechamento menos antecipações (method "
-        "'closing_date'). account: id, parte do nome do cartão ou nome do dono (opcional). "
-        "items=true lista as compras da fatura aberta ('quais compras caem na fatura que "
-        "vem?'). 'owner' diz de quem é cada cartão; 'open_bill_by_card' separa as compras "
-        "da fatura aberta por final de cartão (adicionais) e pessoa.",
+        description="Faturas de cartão: últimas faturas fechadas, fatura aberta e parcelas "
+        "futuras por mês, com ressalvas em 'caveats'. Quando o banco marca as compras que já "
+        "estão numa fatura fechada, a fatura aberta são as compras que ainda não estão em "
+        "nenhuma, do último fechamento até a véspera do próximo (method 'bill_id'); isso "
+        "também resolve as compras do dia do fechamento. Senão, ela é estimada pelas compras "
+        "desde o fechamento menos antecipações (method 'closing_date'). account: id, parte do "
+        "nome do cartão ou nome do dono (opcional). items=true lista as compras da fatura "
+        "aberta ('quais compras caem na fatura que vem?'). 'owner' diz de quem é cada cartão; "
+        "'open_bill_by_card' separa as compras da fatura aberta por final de cartão "
+        "(adicionais) e pessoa.",
     )
     def card_bills(account: str | None = None, items: bool = False) -> dict[str, Any]:
         return tools.card_bills(account, items)
