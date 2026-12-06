@@ -151,7 +151,7 @@ def _cards(cards: list[dict[str, Any]]) -> list[str]:
     for c in cards:
         est = c["open_bill_estimate"]["estimated"]
         since = c["open_bill_estimate"]["closing_date_used"]
-        approx = "" if c["open_bill_estimate"]["method"] == "bill_month" else "~"
+        approx = "" if c["open_bill_estimate"]["method"] == "bill_id" else "~"
         if est:
             parts.append(
                 f"{sanitize_text(c['account'])} ({c['owner']}): fatura aberta "

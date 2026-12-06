@@ -1,13 +1,12 @@
 """Open credit card bill (pure functions, no I/O).
 
-Pluggy's ``GET /bills`` only returns closed bills. When the card's transactions
-carry the bill month the bank forecasts (``bill_month``), the open bill is the
-earliest month among purchases made after the last closing that are not on a
-closed bill yet, and it holds every transaction of that month not on a closed
-bill (future-dated installments included). Transactions without a month follow
-the date rules below.
+Pluggy's ``GET /bills`` only returns closed bills. When the bank marks the
+transactions that are on a closed bill (``bill_id``, Open Finance ``billId``),
+the open bill holds the transactions without ``bill_id`` from the last closing
+up to the day before the next one (last closing + one month), future-dated
+installments included; the previous bill's payment is left out as below.
 
-Without a bill month, the open bill is estimated by date:
+Otherwise the open bill is estimated by date:
 
 * purchases: debits (``amount_cents < 0``) with
   ``last_closing <= posted_date <= today``. Inclusive on the closing day:
@@ -18,22 +17,26 @@ Without a bill month, the open bill is estimated by date:
   refunds/other credits;
 * estimate = purchases - early payments - other credits;
 * scheduled: debits dated after ``today`` (future installments), per month.
+
+``bill_month`` (Open Finance ``billForecastDate``) is stored but not used: at
+least one issuer sends two different months within a single closed bill.
 """
 
 from __future__ import annotations
 
+from calendar import monthrange
 from collections.abc import Iterable
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, timedelta
 
 SETTLEMENT_TOLERANCE_CENTS = 1
 PAYMENT_OPERATION = "PAGAMENTO_FATURA"
 PAYMENT_CATEGORY = "credit card payment"
 
 CAVEAT_ESTIMATE = "Estimativa: o valor oficial só existe quando a fatura fecha."
-CAVEAT_FORECAST = (
-    "Valor pelo mês de fatura que o banco informa em cada compra; ainda pode mudar até "
-    "o fechamento (compras novas, estornos)."
+CAVEAT_BANK = (
+    "Compras que o banco ainda não pôs em nenhuma fatura fechada, do último fechamento até "
+    "a véspera do próximo (estimado em um mês); ainda pode mudar até o fechamento."
 )
 CAVEATS_BASE = (
     "Compras via NuPay (Nubank) ou outras linhas de crédito separadas (ex.: 'Limite "
@@ -84,7 +87,9 @@ class OpenBillEstimate:
     other_credits_cents: int = 0
     n_other_credits: int = 0
     estimated_cents: int | None = None
-    bill_month: str | None = None  # set when the bank's forecast month was used
+    by_bank: bool = False  # the bank marks closed-bill transactions (bill_id)
+    next_closing_date: date | None = None
+    unbilled_before_closing: int = 0
     item_ids: list[str] = field(default_factory=list)
     scheduled_by_month: dict[str, tuple[int, int]] = field(default_factory=dict)
     caveats: list[str] = field(default_factory=list)
@@ -96,26 +101,20 @@ def last_closed_bill(bills: Iterable[ClosedBill], today: date) -> ClosedBill | N
     return max(closed, key=lambda b: (b.closing_date or date.min, b.due_date), default=None)
 
 
-def scheduled_by_month(
-    txs: Iterable[CardTx], today: date, open_month: str | None = None
-) -> dict[str, tuple[int, int]]:
-    """Debits billed after the open bill: ``{"YYYY-MM": (cents, count)}``, cents positive.
-
-    With ``open_month``, keyed by the bank's bill month for the transactions that
-    have one; otherwise debits dated after ``today``, keyed by date.
-    """
+def scheduled_by_month(txs: Iterable[CardTx], after: date) -> dict[str, tuple[int, int]]:
+    """Debits dated after ``after`` and not on a closed bill: ``{"YYYY-MM": (cents, count)}``."""
     out: dict[str, tuple[int, int]] = {}
     for t in txs:
-        if t.amount_cents >= 0 or t.bill_id:
-            continue
-        if open_month and t.bill_month:
-            key = t.bill_month if t.bill_month > open_month else None
-        else:
-            key = t.posted_date.strftime("%Y-%m") if t.posted_date > today else None
-        if key:
+        if t.posted_date > after and t.amount_cents < 0 and not t.bill_id:
+            key = t.posted_date.strftime("%Y-%m")
             cents, n = out.get(key, (0, 0))
             out[key] = (cents - t.amount_cents, n + 1)
     return dict(sorted(out.items()))
+
+
+def add_month(d: date) -> date:
+    year, month = (d.year + 1, 1) if d.month == 12 else (d.year, d.month + 1)
+    return d.replace(year=year, month=month, day=min(d.day, monthrange(year, month)[1]))
 
 
 def estimate_open_bill(
@@ -139,25 +138,36 @@ def estimate_open_bill(
         ]
         return est
     closing = previous.closing_date
-    open_month = min(
-        (
-            t.bill_month
-            for t in txs
-            if t.bill_month and not t.bill_id and t.amount_cents < 0
-            and closing < t.posted_date <= today
-        ),
-        default=None,
-    )  # fmt: skip
-    est.bill_month = open_month
-    est.scheduled_by_month = scheduled_by_month(txs, today, open_month)
-    est.caveats.insert(0, CAVEAT_FORECAST if open_month else CAVEAT_ESTIMATE)
+    next_closing = est.next_closing_date = add_month(closing)
+    est.by_bank = any(t.bill_id for t in txs)
 
     def in_open_bill(t: CardTx) -> bool:
-        if open_month and t.bill_month:
-            return t.bill_month == open_month and not t.bill_id
+        if est.by_bank:
+            start_ok = closing <= t.posted_date if t.amount_cents < 0 else closing < t.posted_date
+            return not t.bill_id and start_ok and t.posted_date < next_closing
         if t.amount_cents < 0:
             return closing <= t.posted_date <= today
         return closing < t.posted_date <= today
+
+    if est.by_bank:
+        est.scheduled_by_month = scheduled_by_month(txs, next_closing - timedelta(days=1))
+        est.unbilled_before_closing = sum(
+            1
+            for t in txs
+            if not t.bill_id and t.amount_cents < 0
+            and closing - timedelta(days=31) < t.posted_date < closing
+        )  # fmt: skip
+        est.caveats.insert(0, CAVEAT_BANK)
+        if est.unbilled_before_closing:
+            est.caveats.insert(
+                0,
+                f"{est.unbilled_before_closing} compra(s) anteriores ao fechamento ainda não "
+                "aparecem em nenhuma fatura fechada (pode ser cópia pendente de uma compra já "
+                "lançada) e ficaram fora da conta.",
+            )
+    else:
+        est.scheduled_by_month = scheduled_by_month(txs, today)
+        est.caveats.insert(0, CAVEAT_ESTIMATE)
 
     members = sorted((t for t in txs if in_open_bill(t)), key=lambda t: (t.posted_date, t.id))
     credits = [t for t in members if t.amount_cents > 0]
@@ -175,6 +185,12 @@ def estimate_open_bill(
     if settlement is not None:
         est.previous_bill_payment_id = settlement.id
         est.previous_bill_payment_date = settlement.posted_date
+    elif previous.total_cents > 0 and today <= previous.due_date:
+        est.caveats.insert(
+            0,
+            f"A fatura anterior vence em {previous.due_date.strftime('%d/%m')} e ainda não "
+            "aparece paga; ela não entra na fatura aberta.",
+        )
     elif previous.total_cents > 0:
         est.caveats.insert(
             0,
