@@ -20,6 +20,7 @@ Fontes (consultadas em 15/11/2026):
 - **[BP]** Fonte secundária, MIT: brunopedrazza/pluggy-mcp-server, `DESIGN.md`. São medições em 3 itens MeuPluggy reais.
 - **[INV]** https://docs.pluggy.ai/en/reference/investment/investments-list-by-cursor e https://docs.pluggy.ai/en/docs/products/investments.md (consultados em 05/12/2026).
 - **[OFB]** Especificação da API de cartões do Open Finance Brasil: https://github.com/OpenBanking-Brasil/openapi/blob/main/swagger-apis/credit-cards/2.3.0.yml
+- **[OFB-RF]** Especificação da API de renda fixa bancária do Open Finance Brasil: https://github.com/OpenBanking-Brasil/openapi/blob/main/swagger-apis/bank-fixed-incomes/1.1.0.yml
 - **[CB]** Fonte secundária, MIT: TrainedLoop/cashbook-mcp, `pluggy/normalize.py`, `classify.py` e `pluggy/client.py`.
 
 ## Endpoints usados (somente leitura)
@@ -36,6 +37,17 @@ Fontes (consultadas em 15/11/2026):
 
 - **v1 `/transactions`:** está deprecated e só funciona até 31/12/2026. Aplicações criadas a partir de 02/06/2026 já recebem `410 Gone` (`ENDPOINT_DEPRECATED`) [BC]. A [BP] mediu o 410 em itens MeuPluggy. Por isso usamos só a `/v2`.
 - **Investimentos:** `amount` é o valor bruto (com impostos) e `balance` é o líquido. Pela Open Finance, `amountProfit` e as rentabilidades medidas (`annualRate`, `lastMonthRate`, `lastTwelveMonthsRate`) chegam `null`; `rate`, `rateType` e `fixedAnnualRate` são a remuneração contratada. Quando `rate` é `null`, usamos `fixedAnnualRate` (ex.: Tesouro IPCA+) [INV].
+- **Carência, impostos, resgate e emissor (migração v23):** campos opcionais de `/v2/investments` [INV], comparados com a API `bank-fixed-incomes` do Open Finance (`1.1.0.yml`, schemas `IdentifyProduct` e `ResponseBankFixedIncomesBalances`) [OFB-RF]. **NÃO VERIFICADO** num sync real.
+
+  | Pluggy | Coluna | O que é | Open Finance |
+  |---|---|---|---|
+  | `gracePeriodDate` | `grace_period_date` | Fim da carência. Só em renda fixa (CDB, LCI, LCA, CRI, CRA, debênture); `null` nos outros tipos. Antes dele não há resgate antecipado. | `gracePeriodDate` (obrigatório): "data até a qual o cliente não poderá resgatar antecipadamente seu investimento" |
+  | `taxes` | `income_tax_cents` | IR informado pela instituição. Em fundos, é o valor provisionado. | `incomeTax` (obrigatório): IR provisionado pela alíquota vigente na data de referência |
+  | `taxes2` | `iof_cents` | IOF informado pela instituição. Em fundos, é o valor provisionado. | `financialTransactionTax` (obrigatório): IOF provisionado |
+  | `amountWithdrawal` | `withdrawable_cents` | Disponível para resgate: o valor menos o que a instituição informa como bloqueado. **Não** desconta IR nem IOF; o líquido de impostos é o `balance`. | `grossAmount` − `blockedBalance`; a carência não conta como bloqueio |
+  | `issuer` | `issuer` | Emissor do ativo (texto livre). Na planilha da B3, coluna "Emissor". | `issuerInstitutionCnpjNumber` (obrigatório) traz só o CNPJ; a Pluggy não documenta campo de CNPJ do emissor |
+
+  O `balance` (já usado como `net_cents`) corresponde ao `netAmount` do Open Finance: o valor depois de IR e IOF.
 - **Cursor:** a resposta traz `next`, uma *query string* pronta (`?accountId=…&after=…`) ou `null`. Ela é anexada ao path sem alterações, e o `after` nunca deve ser montado à mão [BC]. O cliente recusa um `next` que aponte para outro host e para se o cursor se repetir.
 - **`dateFrom`/`dateTo`:** usam o formato `yyyy-mm-dd`. `dateFrom` não pode ser combinado com `createdAtFrom` [OAS]. O sync pede `dateFrom = hoje − 365 dias` e não manda `dateTo`, para incluir parcelas futuras e agendamentos `PENDING`.
 - **Listar itens:** `GET /v2/items` não existe para contas Meu Pluggy, então o usuário informa os itemIds [MP].

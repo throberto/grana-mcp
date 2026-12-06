@@ -20,7 +20,7 @@ from typing import Literal
 from grana_mcp.config import ensure_private_dir
 from grana_mcp.providers.base import Account, Bill, Investment, Item, Transaction
 
-LATEST_VERSION = 22  # bump together with a new store/migrations/NNNN_*.sql
+LATEST_VERSION = 23  # bump together with a new store/migrations/NNNN_*.sql
 _MIGRATION_RE = re.compile(r"^(\d{4})_[a-z0-9_]+\.sql$")
 
 # Provider-owned transaction columns. Re-syncs overwrite only these; columns
@@ -347,6 +347,11 @@ class Store:
                 inv.rate_type,
                 inv.due_date.isoformat() if inv.due_date else None,
                 inv.as_of.isoformat() if inv.as_of else None,
+                inv.grace_period_date.isoformat() if inv.grace_period_date else None,
+                inv.income_tax_cents,
+                inv.iof_cents,
+                inv.withdrawable_cents,
+                inv.issuer,
                 synced_at,
             )
             for inv in investments
@@ -354,8 +359,9 @@ class Store:
         self.conn.executemany(
             "INSERT OR REPLACE INTO investments (id, profile_id, item_id, source, type, subtype, "
             "name, code, institution, quantity, gross_cents, net_cents, invested_cents, rate, "
-            "rate_type, due_date, as_of, synced_at) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "rate_type, due_date, as_of, grace_period_date, income_tax_cents, iof_cents, "
+            "withdrawable_cents, issuer, synced_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             rows,
         )
         return len(rows)

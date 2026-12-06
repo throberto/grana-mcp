@@ -39,4 +39,9 @@ Cada campo das especificações é marcado como obrigatório, opcional ou condic
 
 | Campo Open Finance | Campo Pluggy | Obrigatório? | Fonte | Em sync real |
 |---|---|---|---|---|
+| `IdentifyProduct.gracePeriodDate`: data até a qual não há resgate antecipado | `gracePeriodDate` | Sim | `bank-fixed-incomes/1.1.0.yml` | NÃO VERIFICADO |
+| `ResponseBankFixedIncomesBalances.incomeTax`: IR provisionado | `taxes` | Sim | `bank-fixed-incomes/1.1.0.yml` | NÃO VERIFICADO |
+| `ResponseBankFixedIncomesBalances.financialTransactionTax`: IOF provisionado | `taxes2` | Sim | `bank-fixed-incomes/1.1.0.yml` | NÃO VERIFICADO |
+| `grossAmount` − `blockedBalance` (a carência não é bloqueio) | `amountWithdrawal` | Sim | `bank-fixed-incomes/1.1.0.yml` | NÃO VERIFICADO |
+| `IdentifyProduct.issuerInstitutionCnpjNumber`: CNPJ do emissor | `issuer` traz o nome, não o CNPJ | Sim | `bank-fixed-incomes/1.1.0.yml` | NÃO VERIFICADO |
 | `CreditCardAccountsTransaction.identificationNumber`: os 4 últimos dígitos do cartão (PF) ou um identificador (PJ) | `creditCardMetadata.cardNumber` | Sim (`required`) | `credit-cards/2.4.0-beta.2.yml` | Preenchido em todas as transações do cartão, com um final por cartão (titular, adicionais e virtuais) |

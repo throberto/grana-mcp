@@ -79,7 +79,7 @@ PERIOD_HELP = (
 PeriodArg = str | dict[str, str]
 GroupBy = Literal["category", "subcategory", "merchant", "profile", "account", "person"]
 Reason = Literal["card_bill_payment", "internal_transfer", "investment", "refund_pair"]
-PortfolioGroup = Literal["type", "institution", "profile", "source"]
+PortfolioGroup = Literal["type", "institution", "issuer", "profile", "source"]
 INVESTMENT_TYPES = {
     "FIXED_INCOME": "Renda fixa",
     "MUTUAL_FUND": "Fundos",
@@ -89,6 +89,9 @@ INVESTMENT_TYPES = {
     "COE": "COE",
     "OTHER": "Outros",
 }
+DEADLINE_KINDS = {"due_date": "vencimento", "grace_period_date": "fim da carência"}
+BOARD_DEADLINE_DAYS = 30
+MAX_DEADLINE_DAYS = 730
 DOUBLE_COUNT_CAVEAT = (
     "Há posições vindas da Pluggy e da planilha da B3: o mesmo ativo pode aparecer nas "
     "duas (ex.: ações na XP). Confira antes de somar tudo."
@@ -105,6 +108,43 @@ def pct(part: int, whole: int) -> float | None:
 
 def clamp_n(n: int) -> int:
     return max(1, min(int(n), MAX_ROWS))
+
+
+def opt_money(cents: int | None) -> dict[str, Any] | None:
+    return money(cents) if cents is not None else None
+
+
+def investment_value(r: sqlite3.Row) -> int:
+    gross, net = r["gross_cents"], r["net_cents"]
+    return int(gross if gross is not None else net if net is not None else 0)
+
+
+def investment_deadlines(conn: sqlite3.Connection, today: date, days: int) -> list[dict[str, Any]]:
+    """Maturities and grace period ends from ``today`` to ``today + days``, soonest first."""
+    end = today + timedelta(days=days)
+    rows = conn.execute(
+        "SELECT * FROM investments WHERE due_date BETWEEN ?1 AND ?2 "
+        "OR grace_period_date BETWEEN ?1 AND ?2",
+        (today.isoformat(), end.isoformat()),
+    ).fetchall()
+    events = []
+    for r in rows:
+        for column, kind in DEADLINE_KINDS.items():
+            when = r[column]
+            if when and today.isoformat() <= when <= end.isoformat():
+                events.append(
+                    {
+                        "date": when,
+                        "days_left": (date.fromisoformat(when) - today).days,
+                        "kind": kind,
+                        "name": sanitize_text(r["name"], 60),
+                        "issuer": sanitize_text(r["issuer"], 40) if r["issuer"] else None,
+                        "value": money(investment_value(r)),
+                        "net": opt_money(r["net_cents"]),
+                        "due_date": r["due_date"],
+                    }
+                )
+    return sorted(events, key=lambda e: (e["date"], -e["value"]["cents"]))
 
 
 class GranaTools:
@@ -640,6 +680,7 @@ class GranaTools:
             budgets = board.budgets(conn, today)
             goals = board.goals(conn)
             notices = board.notices(conn, today)
+            deadlines = investment_deadlines(conn, today, BOARD_DEADLINE_DAYS)
             last = conn.execute(
                 "SELECT MAX(finished_at) FROM sync_runs WHERE status = 'ok'"
             ).fetchone()[0]
@@ -686,8 +727,15 @@ class GranaTools:
                 }
                 for n in notices
             ],
+            "investment_deadlines": deadlines[:MAX_ROWS],
             "summary": f"Painel de {month.label}: {format_brl(total.cents)} gastos; "
-            f"{len(budgets)} orçamento(s), {len(goals)} objetivo(s), {len(notices)} aviso(s).",
+            f"{len(budgets)} orçamento(s), {len(goals)} objetivo(s), {len(notices)} aviso(s)"
+            + (
+                f"; {len(deadlines)} vencimento(s) ou fim de carência em "
+                f"{BOARD_DEADLINE_DAYS} dias."
+                if deadlines
+                else "."
+            ),
         }
 
     def _write(self, fn: Callable[[sqlite3.Connection], str]) -> dict[str, Any]:
@@ -858,20 +906,23 @@ class GranaTools:
                 "'grana-mcp import-b3'.",
             }
 
-        def value(r: sqlite3.Row) -> int:
-            gross, net = r["gross_cents"], r["net_cents"]
-            return int(gross if gross is not None else net if net is not None else 0)
+        value = investment_value
+        today = self._today().isoformat()
 
         def key(r: sqlite3.Row) -> str:
             if group_by == "type":
                 return INVESTMENT_TYPES.get(r["type"] or "OTHER", "Outros")
             if group_by == "institution":
                 return sanitize_text(r["institution"], 40) or "Sem instituição"
+            if group_by == "issuer":
+                return sanitize_text(r["issuer"], 40) or "Sem emissor"
             if group_by == "profile":
                 return sanitize_text(r["profile"], 40) or "?"
             return "Pluggy" if r["source"] == "pluggy" else "B3"
 
         total = sum(value(r) for r in rows)
+        net_total = sum(r["net_cents"] if r["net_cents"] is not None else value(r) for r in rows)
+        locked = [r for r in rows if r["grace_period_date"] and r["grace_period_date"] > today]
         groups: dict[str, int] = {}
         for r in rows:
             groups[key(r)] = groups.get(key(r), 0) + value(r)
@@ -886,12 +937,17 @@ class GranaTools:
                 "profile": sanitize_text(r["profile"], 40),
                 "source": r["source"],
                 "value": money(value(r)),
-                "net": money(r["net_cents"]) if r["net_cents"] is not None else None,
-                "invested": money(r["invested_cents"]) if r["invested_cents"] is not None else None,
+                "net": opt_money(r["net_cents"]),
+                "invested": opt_money(r["invested_cents"]),
+                "withdrawable": opt_money(r["withdrawable_cents"]),
+                "income_tax": opt_money(r["income_tax_cents"]),
+                "iof": opt_money(r["iof_cents"]),
+                "issuer": sanitize_text(r["issuer"], 40) if r["issuer"] else None,
                 "quantity": r["quantity"],
                 "rate": r["rate"],
                 "rate_type": sanitize_text(r["rate_type"], 20) if r["rate_type"] else None,
                 "due_date": r["due_date"],
+                "grace_period_date": r["grace_period_date"],
                 "as_of": r["as_of"],
             }
             for r in ordered[:MAX_ROWS]
@@ -911,14 +967,41 @@ class GranaTools:
         head = group_list[0]
         return {
             "total": money(total),
+            "net_total": money(net_total),
+            "in_grace_period": {
+                "amount": money(sum(value(r) for r in locked)),
+                "count": len(locked),
+            },
             "groups": group_list[:MAX_ROWS],
             "positions": positions,
             "positions_omitted": max(len(rows) - MAX_ROWS, 0),
             "as_of": {"from": as_of[0], "to": as_of[-1]} if as_of else None,
             "caveats": caveats,
             "note": UNTRUSTED_SHORT,
-            "summary": f"Carteira: {format_brl(total)} em {len(rows)} posições; maior "
+            "summary": f"Carteira: {format_brl(total)} bruto, {format_brl(net_total)} líquido, "
+            f"em {len(rows)} posições; maior "
             f"{group_by}: {head['key']} ({head['share_pct']}%).",
+        }
+
+    def investment_deadlines(self, days: int = 60) -> dict[str, Any]:
+        days = max(1, min(int(days), MAX_DEADLINE_DAYS))
+        today = self._today()
+        with self._conn() as conn:
+            events = investment_deadlines(conn, today, days)
+        total = sum(e["value"]["cents"] for e in events if e["kind"] == "vencimento")
+        return {
+            "as_of": today.isoformat(),
+            "until": (today + timedelta(days=days)).isoformat(),
+            "events": events[:MAX_ROWS],
+            "events_omitted": max(len(events) - MAX_ROWS, 0),
+            "maturing_total": money(total),
+            "note": UNTRUSTED_SHORT,
+            "summary": (
+                f"{len(events)} vencimento(s) ou fim de carência nos próximos {days} dias; "
+                f"{format_brl(total)} vencem."
+                if events
+                else f"Nada vence nem sai da carência nos próximos {days} dias."
+            ),
         }
 
     def balances(self, account: str | None = None) -> dict[str, Any]:
@@ -1405,7 +1488,8 @@ def build_server(
     @server.tool(
         annotations=_RO,
         description="Painel da casa: gasto do mês (com o mesmo período do mês anterior), "
-        "orçamentos por categoria com o quanto já foi usado, objetivos de economia e avisos.",
+        "orçamentos por categoria com o quanto já foi usado, objetivos de economia, avisos e "
+        "investimentos que vencem ou saem da carência nos próximos 30 dias.",
     )
     def board() -> dict[str, Any]:
         return tools.board()
@@ -1455,14 +1539,26 @@ def build_server(
 
     @server.tool(
         annotations=_RO,
-        description="Carteira de investimentos: total, quebra por group_by (type, "
-        "institution, profile, source) e até 50 posições com valor, quantidade, taxa "
-        "contratada, indexador e vencimento. Vem da Pluggy (Open Finance) e da última "
-        "planilha da B3 importada; 'value' é o valor bruto atualizado. Pela Open Finance "
-        "não há rentabilidade medida, só a taxa contratada. " + UNTRUSTED,
+        description="Carteira de investimentos: total bruto e líquido, quanto está na "
+        "carência, quebra por group_by (type, institution, issuer, profile, source; issuer "
+        "ajuda a conferir o limite do FGC) e até 50 posições com valor bruto ('value'), "
+        "líquido de IR e IOF ('net'), IR e IOF provisionados, disponível para resgate "
+        "('withdrawable', sem os valores bloqueados), emissor, taxa contratada, vencimento e "
+        "fim da carência. Vem da Pluggy (Open Finance) e da última planilha da B3 importada. "
+        "Pela Open Finance não há rentabilidade medida, só a taxa contratada. " + UNTRUSTED,
     )
     def portfolio(group_by: PortfolioGroup = "type") -> dict[str, Any]:
         return tools.portfolio(group_by)
+
+    @server.tool(
+        annotations=_RO,
+        description="Investimentos que vencem ou saem da carência nos próximos 'days' dias "
+        "(padrão 60, máx. 730), do mais próximo ao mais distante, com valor bruto e "
+        "líquido (ex.: 'o que vence ou sai da carência nos próximos 60 dias?'). Antes do "
+        "fim da carência o resgate antecipado não é permitido. " + UNTRUSTED,
+    )
+    def investment_deadlines(days: int = 60) -> dict[str, Any]:
+        return tools.investment_deadlines(days)
 
     @server.tool(
         annotations=_RO,

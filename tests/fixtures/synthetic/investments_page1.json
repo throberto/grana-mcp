@@ -19,7 +19,12 @@
       "fixedAnnualRate": null,
       "dueDate": "2028-06-15T00:00:00.000Z",
       "date": "2026-11-14T00:00:00.000Z",
-      "currencyCode": "BRL"
+      "currencyCode": "BRL",
+      "gracePeriodDate": "2026-12-15T00:00:00.000Z",
+      "taxes": 101.234,
+      "taxes2": 0,
+      "amountWithdrawal": 10000.5,
+      "issuer": "BANCO SINTETICO S.A."
     },
     {
       "id": "33333333-3333-4333-8333-000000000002",

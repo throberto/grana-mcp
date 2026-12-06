@@ -67,7 +67,8 @@ uv tool install git+https://github.com/throberto/grana-mcp@main   # atualize com
 | `recurring_charges` | Assinaturas e cobranças mensais, com mudança de preço |
 | `card_bills` | Faturas fechadas, estimativa da fatura aberta e parcelas futuras |
 | `balances` | Saldo de cada conta no último sync e, nos cartões, valor em aberto, limite e limite disponível |
-| `portfolio` | Carteira de investimentos por tipo, instituição, perfil ou origem, com taxa contratada e vencimento |
+| `portfolio` | Carteira de investimentos por tipo, instituição, emissor, perfil ou origem: valor bruto e líquido, IR e IOF provisionados, disponível para resgate, taxa contratada, vencimento e fim da carência |
+| `investment_deadlines` | O que vence ou sai da carência nos próximos N dias (padrão 60). O `board` mostra os próximos 30 dias |
 | `excluded_items` | O que ficou fora do gasto e por quê |
 | `find_transactions` | Lançamentos individuais (no máximo 50, com filtro obrigatório) |
 | `status` | Conexões, contas, donos, último sync e validade da autorização |
