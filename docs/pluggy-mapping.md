@@ -21,6 +21,8 @@ Fontes (consultadas em 15/11/2026):
 - **[INV]** https://docs.pluggy.ai/en/reference/investment/investments-list-by-cursor e https://docs.pluggy.ai/en/docs/products/investments.md (consultados em 05/12/2026).
 - **[CB]** Fonte secundária, MIT: TrainedLoop/cashbook-mcp, `pluggy/normalize.py`, `classify.py` e `pluggy/client.py`.
 
+- **[OFB]** Especificação oficial do Open Finance Brasil (obrigatoriedade e significado dos campos): ver [open-finance.md](open-finance.md).
+
 ## Endpoints usados (somente leitura)
 
 | Chamada | Uso | Fonte |
