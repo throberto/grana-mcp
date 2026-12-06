@@ -64,6 +64,10 @@ class Transaction:
     # True when the provider's own direction flag disagreed with the sign rule.
     sign_mismatch: bool = False
     card_number: str | None = None
+    # Month the bank says the transaction is billed in ("YYYY-MM") and the closed
+    # bill it is on, when it is on one.
+    bill_month: str | None = None
+    bill_id: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

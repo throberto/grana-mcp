@@ -344,6 +344,72 @@ def test_card_bills(conn: sqlite3.Connection) -> None:
     assert len(tools().card_bills(account="sintetico")["cards"]) == 1
 
 
+def test_card_bills_by_bank_bill_month(conn: sqlite3.Connection) -> None:
+    conn.executescript(
+        "INSERT INTO people (id, display_name, created_at) VALUES ('mae', 'Mae', 'x');"
+        "INSERT INTO card_owners VALUES ('card', '9999', 'mae');"
+        "INSERT INTO bills (id, account_id, due_date, closing_date, total_cents, synced_at) "
+        "VALUES ('b1', 'card', '2026-11-10', '2026-11-03', 100000, 'x');"
+    )
+    on_b1 = add_tx(conn, "2026-11-03", -50_00, account="card", profile="bia")
+    a = add_tx(conn, "2026-11-05", -60_00, "LOJA SINTETICA", account="card", profile="bia")
+    b = add_tx(conn, "2026-11-20", -25_00, "PARCELA SINTETICA", account="card", profile="bia")
+    later = add_tx(conn, "2026-11-14", -40_00, account="card", profile="bia")
+    for tx_id, month, bill, card in (
+        (on_b1, "2026-11", "b1", "0002"),
+        (a, "2026-12", None, "9999"),
+        (b, "2026-12", None, "0002"),
+        (later, "2027-01", None, "0002"),
+    ):
+        conn.execute(
+            "UPDATE transactions SET bill_month = ?, bill_id = ?, card_number = ? WHERE id = ?",
+            (month, bill, card, tx_id),
+        )
+    conn.commit()
+    out = tools().card_bills(items=True)
+    card = out["cards"][0]
+    est = card["open_bill_estimate"]
+    assert (est["method"], est["bill_month"]) == ("bill_month", "2026-12")
+    assert est["estimated"]["cents"] == 85_00
+    assert [(i["description"], i["person"], i["card"]) for i in card["open_bill_items"]] == [
+        ("LOJA SINTETICA", "Mae", "final 9999"),
+        ("PARCELA SINTETICA", "Bia", "final 0002"),
+    ]
+    assert [(c["person"], c["purchases"]["cents"]) for c in card["open_bill_by_card"]] == [
+        ("Mae", 60_00),
+        ("Bia", 25_00),
+    ]
+    assert card["scheduled_installments"][0]["month"] == "2027-01"
+    assert "fatura aberta R$ 85,00" in out["summary"]
+    assert "open_bill_items" not in tools().card_bills()["cards"][0]
+
+
+def test_board_lists_bills_due(conn: sqlite3.Connection) -> None:
+    conn.executescript(
+        "INSERT INTO bills (id, account_id, due_date, closing_date, total_cents, "
+        "minimum_payment_cents, synced_at) VALUES "
+        "('soon', 'card', '2026-11-20', '2026-11-13', 300000, 45000, 'x'), "
+        "('paid', 'card', '2026-11-18', '2026-11-11', 10000, NULL, 'x'), "
+        "('far', 'card', '2026-12-20', '2026-12-13', 99900, NULL, 'x'), "
+        "('past', 'card', '2026-11-10', '2026-11-03', 77700, NULL, 'x');"
+        "INSERT INTO bill_payments VALUES ('soon', 0, '2026-11-14', 50000, 'OTHER', 'PIX');"
+        "INSERT INTO bill_payments VALUES ('paid', 0, '2026-11-14', 10000, 'FULL', 'PIX');"
+    )
+    on_bill = add_tx(conn, "2026-11-01", -120_00, account="card", profile="bia")
+    conn.execute("UPDATE transactions SET bill_id = 'soon' WHERE id = ?", (on_bill,))
+    conn.commit()
+    b = tools().board()
+    due = b["bills_due"]
+    assert [(d["due_date"], d["days_left"]) for d in due] == [("2026-11-18", 3), ("2026-11-20", 5)]
+    soon = due[1]
+    assert soon["remaining"]["cents"] == 2500_00 and soon["minimum"]["cents"] == 450_00
+    assert soon["purchases_by_person"] == [
+        {"person": "Bia", "purchases": {"cents": 120_00, "brl": "R$ 120,00"}, "count": 1}
+    ]
+    assert due[0]["remaining"]["cents"] == 0
+    assert "1 fatura(s) a vencer em 10 dias, R$ 2.500,00 a pagar" in b["summary"]
+
+
 def test_card_bills_without_bills(conn: sqlite3.Connection) -> None:
     out = tools().card_bills()
     assert out["cards"][0]["open_bill_estimate"]["estimated"] is None
@@ -820,6 +886,10 @@ def test_additional_card_counts_for_its_person(household: sqlite3.Connection) ->
 
 def test_card_bills_open_bill_by_card(conn: sqlite3.Connection) -> None:
     conn.execute("INSERT INTO people (id, display_name, created_at) VALUES ('mae', 'Mae', 'x')")
+    conn.execute(
+        "INSERT INTO bills (id, account_id, due_date, closing_date, total_cents, synced_at) "
+        "VALUES ('b1', 'card', '2026-11-10', '2026-11-03', 0, 'x')"
+    )
     a = add_tx(conn, "2026-11-05", -60_00, account="card", profile="bia")
     b = add_tx(conn, "2026-11-06", -25_00, account="card", profile="bia")
     conn.execute("UPDATE transactions SET card_number = '9999' WHERE id = ?", (a,))
