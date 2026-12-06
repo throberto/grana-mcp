@@ -11,7 +11,7 @@
         {"type": "fix", "section": "Correções"},
         {"type": "perf", "section": "Desempenho"},
         {"type": "revert", "section": "Reversões"},
-        {"type": "docs", "section": "Documentação"},
+        {"type": "docs", "section": "Documentação", "hidden": true},
         {"type": "refactor", "section": "Refatoração", "hidden": true},
         {"type": "test", "section": "Testes", "hidden": true},
         {"type": "build", "section": "Build", "hidden": true},
