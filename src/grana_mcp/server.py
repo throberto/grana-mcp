@@ -782,6 +782,15 @@ class GranaTools:
                             "n_payments": n_pay,
                         }
                     )
+                by_card = [
+                    {
+                        "card": f"final {r['card_number']}" if r["card_number"] else "(sem final)",
+                        "person": sanitize_text(r["person"], 40),
+                        "purchases": money(r["cents"]),
+                        "count": r["n"],
+                    }
+                    for r in queries.card_purchases_by_card(conn, a["id"], est.closing_date, today)
+                ]
                 scheduled = [
                     {"month": m, "amount": money(c), "count": cnt}
                     for m, (c, cnt) in list(est.scheduled_by_month.items())[:MAX_ROWS]
@@ -813,6 +822,9 @@ class GranaTools:
                             if est.previous_bill_payment_date
                             else None,
                         },
+                        "open_bill_by_card": by_card[:MAX_ROWS]
+                        if any(c["card"] != "(sem final)" for c in by_card)
+                        else [],
                         "scheduled_installments": scheduled,
                         "caveats": est.caveats,
                     }
@@ -1344,7 +1356,8 @@ def build_server(
         description="Faturas de cartão: últimas faturas fechadas, estimativa da fatura aberta "
         "(compras desde o fechamento menos antecipações) e parcelas futuras por mês, com "
         "ressalvas em 'caveats'. account: id, parte do nome do cartão ou nome do dono "
-        "(opcional). 'owner' diz de quem é cada cartão.",
+        "(opcional). 'owner' diz de quem é cada cartão; 'open_bill_by_card' separa as compras "
+        "da fatura aberta por final de cartão (adicionais) e pessoa.",
     )
     def card_bills(account: str | None = None) -> dict[str, Any]:
         return tools.card_bills(account)

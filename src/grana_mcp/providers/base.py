@@ -63,6 +63,7 @@ class Transaction:
     counterpart_doc: str | None
     # True when the provider's own direction flag disagreed with the sign rule.
     sign_mismatch: bool = False
+    card_number: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

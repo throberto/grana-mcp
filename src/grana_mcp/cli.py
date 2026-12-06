@@ -57,6 +57,10 @@ person_app = typer.Typer(
 app.add_typer(person_app, name="person")
 account_app = typer.Typer(help="Contas sincronizadas e seus donos.", no_args_is_help=True)
 app.add_typer(account_app, name="account")
+card_app = typer.Typer(
+    help="Cartões adicionais: quem usa cada cartão de uma conta de crédito.", no_args_is_help=True
+)
+app.add_typer(card_app, name="card")
 household_app = typer.Typer(
     help="Documentos (CPF/CNPJ) da casa, guardados só como hash.", no_args_is_help=True
 )
@@ -359,6 +363,63 @@ def account_assign(
         people.assign(acc["id"], who["id"])
         store.conn.commit()
         typer.echo(f"Conta {acc['name'] or acc['id']} {acc['number_masked'] or ''} -> {who['id']}")
+        _run_pipeline(store.conn)
+
+
+def _card_text(c: sqlite3.Row) -> str:
+    owner = c["person_name"] or f"(dono da conta: {c['account_owner'] or 'perfil'})"
+    return (
+        f"final {c['card_number']}  {c['name'] or '?'} {c['number_masked'] or ''}: "
+        f"{c['n']} lançamento(s), último em {c['last_date']} -> {owner}"
+    )
+
+
+@card_app.command("list")
+def card_list() -> None:
+    """Lista os cartões vistos nas compras (final de 4 dígitos) e quem usa cada um."""
+    with store_session() as store:
+        rows = db.People(store.conn, store.salt).cards()
+    if not rows:
+        typer.echo(
+            "Nenhum final de cartão nas transações. A Pluggy pode não informar o cartão "
+            "nesta instituição, ou falta rodar: grana-mcp sync"
+        )
+    for c in rows:
+        typer.echo(_card_text(c))
+
+
+@card_app.command("assign")
+def card_assign(
+    card: Annotated[str, typer.Argument(help="Final do cartão (4 dígitos), como em 'card list'.")],
+    person: Annotated[
+        str, typer.Argument(help="Id ou nome da pessoa. Use '-' para voltar ao dono da conta.")
+    ],
+    account: Annotated[
+        str | None,
+        typer.Option(help="Id da conta, se o mesmo final aparecer em mais de um cartão."),
+    ] = None,
+) -> None:
+    """Define quem usa um cartão (ex.: adicional) e recalcula a limpeza."""
+    final = "".join(ch for ch in card if ch.isdigit())[-4:]
+    with store_session() as store:
+        people = db.People(store.conn, store.salt)
+        matches = [
+            c
+            for c in people.cards()
+            if c["card_number"] == final and (account is None or c["account_id"] == account)
+        ]
+        if not matches:
+            typer.echo(f"Cartão final '{card}' não encontrado. Veja: grana-mcp card list", err=True)
+            raise typer.Exit(1)
+        if len(matches) > 1:
+            typer.echo(f"O final '{final}' aparece em mais de uma conta; use --account:", err=True)
+            for c in matches:
+                typer.echo(f"  {c['account_id']}  {_card_text(c)}", err=True)
+            raise typer.Exit(1)
+        who = None if person.strip() == "-" else _person_or_exit(people, person)
+        people.assign_card(matches[0]["account_id"], final, who["id"] if who else None)
+        store.conn.commit()
+        typer.echo(f"Cartão final {final} -> {who['id'] if who else 'dono da conta'}")
         _run_pipeline(store.conn)
 
 

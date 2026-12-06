@@ -138,6 +138,7 @@ class _RawPaymentData(_Raw):
 class _RawCreditCardMetadata(_Raw):
     installmentNumber: int | None = None
     totalInstallments: int | None = None
+    cardNumber: str | None = None
 
 
 class _RawMerchant(_Raw):
@@ -234,6 +235,12 @@ def institution_from_transfer_number(transfer_number: str | None) -> str | None:
         return None
     code = code.zfill(3)[-3:]
     return bank_names().get(code, f"Banco {code}")
+
+
+def card_last4(card_number: str | None) -> str | None:
+    """Last 4 digits of ``creditCardMetadata.cardNumber``; nothing else is kept."""
+    digits = "".join(c for c in card_number or "" if c.isdigit())
+    return digits[-4:] if len(digits) >= 4 else None
 
 
 def mask_number(number: str | None) -> str | None:
@@ -397,6 +404,7 @@ def normalize_transaction(raw: _RawTransaction, account: Account) -> Transaction
         operation_type=raw.operationType,
         installment_number=meta.installmentNumber if meta else None,
         installment_total=meta.totalInstallments if meta else None,
+        card_number=card_last4(meta.cardNumber) if meta else None,
         counterpart_doc=counterpart,
         sign_mismatch=mismatch,
     )

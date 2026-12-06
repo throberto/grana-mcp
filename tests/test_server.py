@@ -719,3 +719,44 @@ def test_balances(conn: sqlite3.Connection) -> None:
     assert tools().balances("bia")["cards"]  # by owner
     none = tools().balances("santander")
     assert none["accounts"] == [] and "Nenhuma conta" in none["summary"]
+
+
+# --- additional cards ---
+
+
+def test_additional_card_counts_for_its_person(household: sqlite3.Connection) -> None:
+    conn = household
+    conn.execute("INSERT INTO people (id, display_name, created_at) VALUES ('mae', 'Mae', 'x')")
+    conn.execute("UPDATE accounts SET owner_person_id = 'ana-p' WHERE id = 'card'")
+    a = add_tx(conn, "2026-10-10", -60_00, "VERDURAS SINTETICAS", account="card", profile="bia")
+    b = add_tx(conn, "2026-10-11", -25_00, "LOJA SINTETICA", account="card", profile="bia")
+    conn.execute("UPDATE transactions SET card_number = '9999' WHERE id = ?", (a,))
+    conn.execute("UPDATE transactions SET card_number = '0002' WHERE id = ?", (b,))
+    conn.execute("INSERT INTO card_owners VALUES ('card', '9999', 'mae')")
+    conn.commit()
+    out = tools().spending_summary("2026-10", "person")
+    by_person = {i["key"]: i["amount"]["cents"] for i in out["items"]}
+    assert by_person["Mae"] == 60_00
+    assert by_person["Ana Pessoa"] == 100_00 + 7_00 + 25_00  # card owner keeps the rest
+    assert tools().spending_summary("2026-10", people=["mae"])["total"]["cents"] == 60_00
+
+
+def test_card_bills_open_bill_by_card(conn: sqlite3.Connection) -> None:
+    conn.execute("INSERT INTO people (id, display_name, created_at) VALUES ('mae', 'Mae', 'x')")
+    a = add_tx(conn, "2026-11-05", -60_00, account="card", profile="bia")
+    b = add_tx(conn, "2026-11-06", -25_00, account="card", profile="bia")
+    conn.execute("UPDATE transactions SET card_number = '9999' WHERE id = ?", (a,))
+    conn.execute("UPDATE transactions SET card_number = '0002' WHERE id = ?", (b,))
+    conn.execute("INSERT INTO card_owners VALUES ('card', '9999', 'mae')")
+    conn.commit()
+    by_card = tools().card_bills()["cards"][0]["open_bill_by_card"]
+    assert [(c["card"], c["person"], c["purchases"]["cents"]) for c in by_card] == [
+        ("final 9999", "Mae", 60_00),
+        ("final 0002", "Bia", 25_00),
+    ]
+
+
+def test_card_bills_without_card_numbers_has_no_breakdown(conn: sqlite3.Connection) -> None:
+    add_tx(conn, "2026-11-05", -60_00, account="card", profile="bia")
+    conn.commit()
+    assert tools().card_bills()["cards"][0]["open_bill_by_card"] == []

@@ -261,3 +261,12 @@ def test_bank_list_is_complete_and_friendly() -> None:
     assert len(names) > 300
     assert all(len(code) == 3 and code.isdigit() for code in names)
     assert not any(" S.A" in n.upper() or "LTDA" in n.upper() for n in names.values())
+
+
+def test_card_last4() -> None:
+    from grana_mcp.providers.pluggy import card_last4
+
+    assert card_last4("XXXX XXXX XXXX 1234") == "1234"
+    assert card_last4("****9876") == "9876"
+    assert card_last4("12") is None
+    assert card_last4(None) is None

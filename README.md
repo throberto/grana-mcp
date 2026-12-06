@@ -86,6 +86,13 @@ grana-mcp account list
 grana-mcp account assign 0001 ana        # id da conta ou final do número
 ```
 
+**Cartões adicionais:** quando a Pluggy informa o final do cartão usado em cada compra, dá para dizer quem usa cada adicional. Os resumos por pessoa e a fatura aberta (`card_bills`) passam a separar esses gastos:
+
+```bash
+grana-mcp card list                      # finais vistos nas compras e quem usa cada um
+grana-mcp card assign 1234 bia           # "-" no lugar da pessoa volta para o dono da conta
+```
+
 As transferências entre vocês são reconhecidas pelo CPF dos titulares, que o `sync` lê da Pluggy e guarda **só como hash**. Se precisar, cadastre na mão: `grana-mcp household add-doc ana` (pede o CPF sem mostrar na tela).
 
 ## Categorias
