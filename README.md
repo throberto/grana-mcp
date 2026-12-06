@@ -140,6 +140,8 @@ Aprendizados sobre a API da Pluggy e o Meu Pluggy vieram de projetos MIT:
 [TrainedLoop/cashbook-mcp](https://github.com/TrainedLoop/cashbook-mcp) e
 [brunopedrazza/pluggy-mcp-server](https://github.com/brunopedrazza/pluggy-mcp-server).
 
+A lista de instituições financeiras (código do banco → nome) vem do [BancosBrasileiros](https://github.com/guibranco/BancosBrasileiros) (domínio público), que consolida a lista de participantes do STR do Banco Central. Os nomes são encurtados por `scripts/update_banks.py`; rode o script para atualizar.
+
 ## Licença
 
 [MIT](LICENSE)
