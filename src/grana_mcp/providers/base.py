@@ -38,8 +38,6 @@ class Account:
     name: str
     number_masked: str | None
     currency: str
-    # Snapshot at the last sync. For a credit card, ``balance_cents`` is the amount
-    # currently owed (Pluggy ``balance``), not money available.
     balance_cents: int | None = None
     credit_limit_cents: int | None = None
     available_credit_cents: int | None = None
