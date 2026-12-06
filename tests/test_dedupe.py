@@ -399,3 +399,23 @@ def test_rule_order_bill_payment_wins_over_transfer(conn: sqlite3.Connection) ->
 def test_overrides_hook_is_identity(conn: sqlite3.Connection) -> None:
     decisions = {"x": dedupe.Decision("investment")}
     assert dedupe.apply_overrides(conn, decisions) is decisions
+
+
+def test_broad_investments_label_on_payments_is_not_investment(conn: sqlite3.Connection) -> None:
+    # Pluggy sometimes labels a Pix to a payment gateway or a debit-card purchase as
+    # "Investments"; those are spending.
+    pix = tx(conn, A_CHK, "2026-10-05", -80_00, "Pix enviado para Gateway Sintetico Ltda",
+             op="PIX", category="Investments")  # fmt: skip
+    debit = tx(conn, A_CHK, "2026-10-06", -130_40, "LOJA DE CONSTRUCAO SINTETICA",
+               op="CARTAO", category="Investments")  # fmt: skip
+    redemption = tx(conn, A_CHK, "2026-10-07", 900_00, "RESGATE FUNDO SINTETICO",
+                    op="OUTROS", category="Investments")  # fmt: skip
+    treasury = tx(conn, A_CHK, "2026-10-08", -1000_00, "COMPRA TESOURO DIRETO",
+                  op="OUTROS", category="Fixed income")  # fmt: skip
+    pix_rdb = tx(conn, A_CHK, "2026-10-09", -50_00, "Aplicacao RDB", op="PIX",
+                 category="Investments")  # fmt: skip
+    run_dedupe(conn)
+    assert (reason(conn, pix), reason(conn, debit)) == (None, None)
+    for x in (redemption, treasury, pix_rdb):
+        assert reason(conn, x) == "investment"
+    assert spending("2026-10") == 80_00 + 130_40

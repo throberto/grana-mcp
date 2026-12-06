@@ -24,9 +24,10 @@ b. ``internal_transfer``
      by closest date, ties by ids; each row pairs at most once. A pair is
      rejected when a counterpart document is known and does not belong to the
      holder of the other account (when that holder's documents are known).
-c. ``investment``: operationType ``RESGATE_APLIC_FINANCEIRA``, a category of
-   Pluggy's "Investments" family, or an "Aplicação/Resgate RDB/CDB…" description
-   on a non-card account.
+c. ``investment``: operationType ``RESGATE_APLIC_FINANCEIRA``, a specific
+   category of Pluggy's "Investments" family, the broad "Investments" category
+   unless the operation is a payment (Pix, TED, DOC, card, boleto), or an
+   "Aplicação/Resgate RDB/CDB…" description on a non-card account.
 d. ``refund_pair``: a refund credit (card ``ESTORNO`` or a description starting
    with "Estorno") and an earlier debit on the same account with the same
    absolute amount, at most 120 days before, with a similar description or the
@@ -70,6 +71,10 @@ REFUND_OPERATION = "ESTORNO"
 # Documented bank-account operationType values (docs/products/transactions).
 TRANSFER_OPERATIONS = frozenset({"PIX", "TED", "DOC", "TRANSFERENCIA_MESMA_INSTITUICAO"})
 INVESTMENT_OPERATIONS = frozenset({"RESGATE_APLIC_FINANCEIRA"})
+# Pluggy's broad "Investments" label also lands on Pix to payment gateways and
+# debit-card purchases. With these operations it needs an investment-like description.
+PAYMENT_OPERATIONS = frozenset({"PIX", "TED", "DOC", "CARTAO", "BOLETO"})
+GENERIC_INVESTMENT_CATEGORY = "investments"
 # Pluggy category tree (docs/products/transaction-categorization), casefolded.
 # "Proceeds interests and dividends" and "Margin" are left out: income / costs.
 INVESTMENT_CATEGORIES = frozenset(
@@ -174,9 +179,12 @@ def is_transfer_like(r: Row) -> bool:
 
 
 def is_investment(r: Row) -> bool:
-    if r.op in INVESTMENT_OPERATIONS or r.category in INVESTMENT_CATEGORIES:
+    invest_desc = not r.is_card and bool(_INVEST_DESC_RE.search(fold(r.description)))
+    if r.op in INVESTMENT_OPERATIONS or invest_desc:
         return True
-    return not r.is_card and bool(_INVEST_DESC_RE.search(fold(r.description)))
+    if r.category == GENERIC_INVESTMENT_CATEGORY:
+        return not (r.op in PAYMENT_OPERATIONS or r.op.startswith(("TRANSFERENCIA", "PAGAMENTO")))
+    return r.category in INVESTMENT_CATEGORIES
 
 
 # --- rules ---
