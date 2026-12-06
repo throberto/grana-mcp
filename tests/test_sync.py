@@ -251,3 +251,18 @@ def test_sync_stores_card_last4_only(store: db.Store) -> None:
         ).fetchall()
     )
     assert sorted(v for v in cards.values() if v) == ["0000", "9999"]
+
+
+def test_sync_stores_bill_month_and_closed_bill(store: db.Store) -> None:
+    fake = FakePluggy()
+    with fake.client() as c:
+        sync_profile(store, c, PROFILE, today=TODAY)
+    rows = store.conn.execute(
+        "SELECT card_number, bill_month, bill_id FROM transactions "
+        "WHERE account_id = ? AND card_number IS NOT NULL ORDER BY card_number",
+        (CARD_ID,),
+    ).fetchall()
+    assert [tuple(r) for r in rows] == [
+        ("0000", "2026-11", None),
+        ("9999", "2026-10", "55555555-5555-4555-8555-000000000001"),
+    ]

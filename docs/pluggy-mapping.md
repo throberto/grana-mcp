@@ -20,6 +20,8 @@ Fontes (consultadas em 15/11/2026):
 - **[BP]** Fonte secundária, MIT: brunopedrazza/pluggy-mcp-server, `DESIGN.md`. São medições em 3 itens MeuPluggy reais.
 - **[INV]** https://docs.pluggy.ai/en/reference/investment/investments-list-by-cursor e https://docs.pluggy.ai/en/docs/products/investments.md (consultados em 05/12/2026).
 - **[OFB]** Especificação da API de cartões do Open Finance Brasil: https://github.com/OpenBanking-Brasil/openapi/blob/main/swagger-apis/credit-cards/2.3.0.yml
+- **[OFB-CC24]** A mesma API na versão 2.4.0-beta.2 (schema `CreditCardAccountsTransaction`, com `billForecastDate`): https://github.com/OpenBanking-Brasil/openapi/blob/main/swagger-apis/credit-cards/2.4.0-beta.2.yml
+- **[CHG]** Changelog da Pluggy, versões 2026.07 (`billForecastDate` e `billClosingDate` nas transações de cartão) e 2026.09 (`paymentType` e `billPostDate` em `creditCardMetadata`): https://docs.pluggy.ai/en/changelog
 - **[OFB-RF]** Especificação da API de renda fixa bancária do Open Finance Brasil: https://github.com/OpenBanking-Brasil/openapi/blob/main/swagger-apis/bank-fixed-incomes/1.1.0.yml
 - **[CB]** Fonte secundária, MIT: TrainedLoop/cashbook-mcp, `pluggy/normalize.py`, `classify.py` e `pluggy/client.py`.
 
@@ -154,12 +156,30 @@ Tabelas `bills` e `bill_payments` (migração v2). Upsert pelo `id` da fatura; o
 | (não gravado) | `createdAt`, `updatedAt` | Vieram na [REAL]; **não estão** no schema `Bill` da [OAS]. |
 
 - **Datas:** vêm como meia-noite UTC (`2026-11-01T00:00:00.000Z` [REAL]; `2023-07-20T00:00:00` nos exemplos da [OAS]). São datas de calendário, então guardamos os 10 primeiros caracteres, sem converter fuso.
-- **Só faturas fechadas.** A fatura aberta não vem do `/bills`; ela é estimada localmente (`analytics/card_bill.py`).
+- **Só faturas fechadas.** A fatura aberta não vem do `/bills`; ela é calculada localmente (`analytics/card_bill.py`).
+- **Faturas a vencer:** o `board` lista as faturas fechadas com vencimento nos próximos 10 dias, com o total, o pagamento mínimo, o que já foi pago (`payments[]`), o que falta e as compras por pessoa (transações com o `bill_id` da fatura).
 - **Cobertura:** a [BILL] diz que o Bill é obrigatório em conexões Open Finance *Regulado* e, em conexões *Direct*, só vem para Inter PF e Itaú Cartões. **NÃO VERIFICADO** como o conector MeuPluggy se encaixa; na conta do primeiro usuário, o Nubank devolveu faturas [REAL]. Se o `/bills` responder 4xx (fora 401/403/429), o sync segue e mostra um aviso.
 
-### Estimativa da fatura aberta
+### Mês da fatura de cada compra
 
-Implementada em `analytics/card_bill.py` (funções puras, testes em `tests/test_card_bill.py`). Regra validada pelo usuário contra o app do banco em 15/11/2026:
+| Interno | Pluggy | Open Finance | Status |
+|---|---|---|---|
+| `transactions.bill_month` | `creditCardMetadata.billForecastDate` (`AAAA-MM`) [CHG] | `CreditCardAccountsTransaction.billForecastDate`, obrigatório: "mês e ano em que a transação/parcela será faturada, podendo ser uma fatura aberta, futura ou fechada" [OFB-CC24] | Numa conexão Meu Pluggy real, veio em `creditCardMetadata`, no formato `AAAA-MM`, em todas as transações do cartão. |
+| `transactions.bill_id` | `creditCardMetadata.billId` [TX] | `billId`: a fatura onde a transação consta, "apenas para casos de transação em fatura fechada" [OFB-CC24] | Veio só nas transações de faturas fechadas. |
+| (não gravado) | `creditCardMetadata.billPostDate` (`AAAA-MM-DD`) [CHG] | `billPostDate`: data em que a transação entrou na fatura; `0001-01-01` enquanto não entrou [OFB-CC24] | Veio em todas as transações; não é usado. |
+| (não gravado) | `billClosingDate` na transação [CHG] | Não existe na transação, só na fatura | **Não veio** nas transações da conexão real. Não é usado. |
+
+- `billForecastDate` entrou na especificação na versão 2.4.0-beta.2 e não existe na 2.3.1, a última estável. A Pluggy diz que segue a especificação do Open Finance [CHG], mas a documentação dela não explica de onde vem o mês quando a instituição ainda não o manda. Por isso o `card_bills` avisa em `caveats` que o valor ainda pode mudar até o fechamento.
+- O changelog avisa que esses campos só vêm em conexões criadas depois da implementação e não são retroativos [CHG]. Sem eles, a fatura aberta continua estimada pelas datas.
+- `bill_month` ignora valores fora de `AAAA-MM` e anos antes de 2000 (datas fictícias).
+
+### Fatura aberta
+
+Implementada em `analytics/card_bill.py` (funções puras, testes em `tests/test_card_bill.py`).
+
+**Pelo mês da fatura (exata).** Quando há compras feitas depois do último fechamento, com `bill_month` e sem `bill_id`, a fatura aberta é o menor `bill_month` entre elas. Fazem parte dela todas as transações desse mês ainda sem `bill_id`, inclusive parcelas com data futura. O pagamento da fatura anterior é procurado como no passo 3 abaixo, mesmo que o banco o liste na fatura anterior, e fica de fora. As parcelas futuras saem agrupadas pelo `bill_month` delas. `card_bills` mostra `method: "bill_month"`, e `items=true` lista as compras. Transações sem `bill_month` seguem as regras por data.
+
+**Estimativa pelas datas.** Regra validada pelo usuário contra o app do banco:
 
 1. Fechamento usado = `billClosingDate` da última fatura fechada (≤ hoje).
 2. Compras = débitos do cartão com `fechamento ≤ data ≤ hoje`. O dia do fechamento entra: parcelas datadas no dia do fechamento já são da fatura nova.

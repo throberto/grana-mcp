@@ -12,6 +12,7 @@ row's profile stands for the person (one person per profile, the pre-v3 behavior
 
 from __future__ import annotations
 
+import json
 import re
 import sqlite3
 import unicodedata
@@ -443,17 +444,25 @@ def card_accounts(conn: sqlite3.Connection, account: str | None = None) -> list[
     ]
 
 
-def card_purchases_by_card(
-    conn: sqlite3.Connection, account_id: str, after: date | None, today: date
-) -> list[sqlite3.Row]:
-    """Purchases of a card account per card used (additional cards), after ``after``."""
+def card_purchases_by_card(conn: sqlite3.Connection, ids: Sequence[str]) -> list[sqlite3.Row]:
+    """Purchases among the transactions ``ids`` per card used (additional cards)."""
     return conn.execute(
         f"SELECT t.card_number, {PERSON_SQL} AS person, "  # noqa: S608 - constant SQL
         "-SUM(t.amount_cents) AS cents, COUNT(*) AS n "
-        f"FROM {TX_FROM} WHERE t.account_id = ? AND t.amount_cents < 0 "
-        "AND t.excluded_reason IS NULL AND t.posted_date > ? AND t.posted_date <= ? "
+        f"FROM {TX_FROM} WHERE t.id IN (SELECT value FROM json_each(?)) "
+        "AND t.amount_cents < 0 AND t.excluded_reason IS NULL "
         "GROUP BY t.card_number, person ORDER BY cents DESC",
-        (account_id, (after or date.min).isoformat(), today.isoformat()),
+        (json.dumps(list(ids)),),
+    ).fetchall()
+
+
+def card_bill_items(conn: sqlite3.Connection, ids: Sequence[str]) -> list[sqlite3.Row]:
+    """The transactions ``ids`` with the person who used the card, oldest first."""
+    return conn.execute(
+        f"SELECT t.*, {category_sql()} AS cat, {PERSON_SQL} AS person "  # noqa: S608
+        f"FROM {TX_FROM} WHERE t.id IN (SELECT value FROM json_each(?)) "
+        "ORDER BY t.posted_date, t.id",
+        (json.dumps(list(ids)),),
     ).fetchall()
 
 
@@ -466,10 +475,12 @@ def card_transactions(conn: sqlite3.Connection, account_id: str) -> list[CardTx]
             operation_type=r["operation_type"],
             provider_category=r["provider_category"],
             excluded_reason=r["excluded_reason"],
+            bill_month=r["bill_month"],
+            bill_id=r["bill_id"],
         )
         for r in conn.execute(
             "SELECT id, posted_date, amount_cents, operation_type, provider_category, "
-            "excluded_reason FROM transactions WHERE account_id = ?",
+            "excluded_reason, bill_month, bill_id FROM transactions WHERE account_id = ?",
             (account_id,),
         )
     ]
@@ -497,3 +508,31 @@ def bill_payments_total(conn: sqlite3.Connection, bill_id: str) -> tuple[int, in
         (bill_id,),
     ).fetchone()
     return int(row[0]), int(row[1])
+
+
+def bills_due(conn: sqlite3.Connection, start: date, end: date) -> list[sqlite3.Row]:
+    """Closed card bills due from ``start`` to ``end``, with what was paid, soonest first."""
+    return conn.execute(
+        "SELECT b.id, b.account_id, b.due_date, b.closing_date, b.total_cents, "
+        "b.minimum_payment_cents, a.name, a.number_masked, "
+        "COALESCE(pe.display_name, p.display_name, i.profile_id) AS owner, "
+        "(SELECT COALESCE(SUM(amount_cents), 0) FROM bill_payments bp "
+        "WHERE bp.bill_id = b.id) AS paid_cents "
+        "FROM bills b JOIN accounts a ON a.id = b.account_id "
+        "LEFT JOIN items i ON i.id = a.item_id LEFT JOIN people pe ON pe.id = a.owner_person_id "
+        "LEFT JOIN profiles p ON p.id = i.profile_id "
+        "WHERE b.due_date BETWEEN ? AND ? ORDER BY b.due_date, a.name",
+        (start.isoformat(), end.isoformat()),
+    ).fetchall()
+
+
+def bill_purchases_by_person(conn: sqlite3.Connection, bill_id: str) -> list[sqlite3.Row]:
+    """Purchases on a closed bill per person, from the transactions the bank put on it."""
+    return conn.execute(
+        f"SELECT {PERSON_SQL} AS person, -SUM(t.amount_cents) AS cents, "  # noqa: S608
+        "COUNT(*) AS n "
+        f"FROM {TX_FROM} WHERE t.bill_id = ? AND t.amount_cents < 0 "
+        "AND t.excluded_reason IS NULL "
+        "GROUP BY person ORDER BY cents DESC",
+        (bill_id,),
+    ).fetchall()

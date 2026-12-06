@@ -99,3 +99,45 @@ def test_last_closed_bill_ignores_future_closing() -> None:
 def test_scheduled_ignores_credits_and_past() -> None:
     txs = [tx("a", TODAY, -1_00), tx("b", date(2026, 12, 1), 1_00)]
     assert scheduled_by_month(txs, TODAY) == {}
+
+
+def btx(
+    i: str,
+    d: date,
+    cents: int,
+    month: str | None,
+    bill: str | None = None,
+    op: str | None = None,
+) -> CardTx:
+    return CardTx(i, d, cents, op, None, None, month, bill)
+
+
+def test_open_bill_by_bank_bill_month() -> None:
+    txs = [
+        btx("old", date(2026, 11, 2), -999_00, "2026-11", "b2"),
+        btx("closing-day", CLOSING, -10_00, "2026-11", "b2"),  # the bank put it on b2
+        btx("settle", date(2026, 11, 10), 100_00, "2026-11", "b2", op="PAGAMENTO_FATURA"),
+        btx("p1", date(2026, 11, 5), -20_00, "2026-12"),
+        btx("late", date(2026, 11, 14), -40_00, "2027-01"),  # bank moved it to the next bill
+        btx("inst", date(2026, 11, 28), -15_00, "2026-12"),  # future installment, this bill
+        btx("inst2", date(2026, 12, 28), -15_00, "2027-01"),
+        btx("early", date(2026, 11, 12), 7_00, "2026-12", op="PAGAMENTO_FATURA"),
+        btx("refund", date(2026, 11, 13), 2_00, "2026-12"),
+        btx("no-month", date(2026, 11, 6), -3_00, None),  # falls back to dates
+    ]
+    est = estimate_open_bill(txs, [OLDER, PREV], TODAY)
+    assert est.bill_month == "2026-12"
+    assert est.previous_bill_payment_id == "settle"
+    assert (est.purchases_cents, est.n_purchases) == (38_00, 3)
+    assert est.early_payments_cents == 7_00 and est.other_credits_cents == 2_00
+    assert est.estimated_cents == 38_00 - 7_00 - 2_00
+    assert sorted(est.item_ids) == ["early", "inst", "no-month", "p1", "refund"]
+    assert est.scheduled_by_month == {"2027-01": (55_00, 2)}
+    assert est.caveats[0].startswith("Valor pelo mês de fatura")
+
+
+def test_without_bill_month_keeps_the_date_estimate() -> None:
+    est = estimate_open_bill([tx("p", date(2026, 11, 5), -20_00)], [PREV], TODAY)
+    assert est.bill_month is None and est.item_ids == ["p"]
+    assert any(c.startswith("Estimativa") for c in est.caveats)
+    assert not any(c.startswith("Valor pelo mês") for c in est.caveats)

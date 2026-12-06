@@ -91,6 +91,7 @@ INVESTMENT_TYPES = {
 }
 DEADLINE_KINDS = {"due_date": "vencimento", "grace_period_date": "fim da carência"}
 BOARD_DEADLINE_DAYS = 30
+BOARD_BILL_DAYS = 10
 MAX_DEADLINE_DAYS = 730
 DOUBLE_COUNT_CAVEAT = (
     "Há posições vindas da Pluggy e da planilha da B3: o mesmo ativo pode aparecer nas "
@@ -145,6 +146,70 @@ def investment_deadlines(conn: sqlite3.Connection, today: date, days: int) -> li
                     }
                 )
     return sorted(events, key=lambda e: (e["date"], -e["value"]["cents"]))
+
+
+def tx_text(r: sqlite3.Row, household: set[str]) -> tuple[str | None, str | None]:
+    """Description and merchant of a transaction row, with person transfers masked."""
+    mask_args: dict[str, Any] = {
+        "description": r["description_raw"],
+        "counterpart_doc_hash": r["counterpart_doc_hash"],
+        "counterpart_doc_type": r["counterpart_doc_type"],
+        "operation_type": r["operation_type"],
+        "household_hashes": household,
+    }
+    merchant = display_text(r["merchant"], **mask_args) if r["merchant"] else None
+    return display_text(r["description_raw"], **mask_args), merchant
+
+
+def installment_label(r: sqlite3.Row) -> str | None:
+    if r["installment_number"] and r["installment_total"]:
+        return f"{r['installment_number']}/{r['installment_total']}"
+    return None
+
+
+def card_label(card_number: str | None) -> str:
+    return f"final {card_number}" if card_number else "(sem final)"
+
+
+def bills_due(conn: sqlite3.Connection, today: date, days: int) -> list[dict[str, Any]]:
+    """Closed card bills due from ``today`` to ``today + days`` with what is left to pay."""
+    out = []
+    for r in queries.bills_due(conn, today, today + timedelta(days=days)):
+        paid = min(int(r["paid_cents"]), int(r["total_cents"]))
+        out.append(
+            {
+                "due_date": r["due_date"],
+                "days_left": (date.fromisoformat(r["due_date"]) - today).days,
+                "account": queries.account_label(r["name"], r["number_masked"]),
+                "owner": sanitize_text(r["owner"]),
+                "closing_date": r["closing_date"],
+                "total": money(r["total_cents"]),
+                "minimum": opt_money(r["minimum_payment_cents"]),
+                "paid": money(paid),
+                "remaining": money(r["total_cents"] - paid),
+                "purchases_by_person": [
+                    {
+                        "person": sanitize_text(p["person"], 40),
+                        "purchases": money(p["cents"]),
+                        "count": p["n"],
+                    }
+                    for p in queries.bill_purchases_by_person(conn, r["id"])[:MAX_ROWS]
+                ],
+            }
+        )
+    return out
+
+
+def bills_due_summary(due: list[dict[str, Any]]) -> str:
+    unpaid = [b for b in due if b["remaining"]["cents"] > 0]
+    if not unpaid:
+        return ""
+    left = sum(b["remaining"]["cents"] for b in unpaid)
+    first = unpaid[0]
+    return (
+        f"; {len(unpaid)} fatura(s) a vencer em {BOARD_BILL_DAYS} dias, "
+        f"{format_brl(left)} a pagar (próxima: {first['account']} em {first['due_date']})"
+    )
 
 
 class GranaTools:
@@ -477,30 +542,19 @@ class GranaTools:
             )
         out = []
         for r in rows:
-            mask_args: dict[str, Any] = {
-                "description": r["description_raw"],
-                "counterpart_doc_hash": r["counterpart_doc_hash"],
-                "counterpart_doc_type": r["counterpart_doc_type"],
-                "operation_type": r["operation_type"],
-                "household_hashes": household,
-            }
-            installment = (
-                f"{r['installment_number']}/{r['installment_total']}"
-                if r["installment_number"] and r["installment_total"]
-                else None
-            )
+            description, merchant = tx_text(r, household)
             out.append(
                 {
                     "date": r["posted_date"],
                     "amount": money(r["amount_cents"]),
-                    "description": display_text(r["description_raw"], **mask_args),
-                    "merchant": display_text(r["merchant"], **mask_args) if r["merchant"] else None,
+                    "description": description,
+                    "merchant": merchant,
                     "category": sanitize_text(r["cat"]),
                     "account": queries.account_label(r["account_name"], r["account_number"]),
                     "profile": sanitize_text(r["profile"]),
                     "person": sanitize_text(r["person"]),
                     "status": r["status"],
-                    "installment": installment,
+                    "installment": installment_label(r),
                     "excluded_reason": r["excluded_reason"],
                     "scheduled": r["posted_date"] > today.isoformat(),
                 }
@@ -681,6 +735,7 @@ class GranaTools:
             goals = board.goals(conn)
             notices = board.notices(conn, today)
             deadlines = investment_deadlines(conn, today, BOARD_DEADLINE_DAYS)
+            due = bills_due(conn, today, BOARD_BILL_DAYS)
             last = conn.execute(
                 "SELECT MAX(finished_at) FROM sync_runs WHERE status = 'ok'"
             ).fetchone()[0]
@@ -728,8 +783,10 @@ class GranaTools:
                 for n in notices
             ],
             "investment_deadlines": deadlines[:MAX_ROWS],
+            "bills_due": due[:MAX_ROWS],
             "summary": f"Painel de {month.label}: {format_brl(total.cents)} gastos; "
             f"{len(budgets)} orçamento(s), {len(goals)} objetivo(s), {len(notices)} aviso(s)"
+            + bills_due_summary(due)
             + (
                 f"; {len(deadlines)} vencimento(s) ou fim de carência em "
                 f"{BOARD_DEADLINE_DAYS} dias."
@@ -806,10 +863,11 @@ class GranaTools:
 
         return self._write(do)
 
-    def card_bills(self, account: str | None = None) -> dict[str, Any]:
+    def card_bills(self, account: str | None = None, items: bool = False) -> dict[str, Any]:
         today = self._today()
         cards = []
         with self._conn() as conn:
+            household = queries.household_hashes(conn) if items else set()
             accounts = queries.card_accounts(conn, sanitize_text(account, 64) if account else None)
             for a in accounts[:MAX_CARDS]:
                 bills = queries.closed_bills(conn, a["id"])
@@ -832,13 +890,27 @@ class GranaTools:
                     )
                 by_card = [
                     {
-                        "card": f"final {r['card_number']}" if r["card_number"] else "(sem final)",
+                        "card": card_label(r["card_number"]),
                         "person": sanitize_text(r["person"], 40),
                         "purchases": money(r["cents"]),
                         "count": r["n"],
                     }
-                    for r in queries.card_purchases_by_card(conn, a["id"], est.closing_date, today)
+                    for r in queries.card_purchases_by_card(conn, est.item_ids)
                 ]
+                open_items = []
+                for r in queries.card_bill_items(conn, est.item_ids) if items else []:
+                    description, _ = tx_text(r, household)
+                    open_items.append(
+                        {
+                            "date": r["posted_date"],
+                            "amount": money(r["amount_cents"]),
+                            "description": description,
+                            "category": sanitize_text(r["cat"]),
+                            "card": card_label(r["card_number"]),
+                            "person": sanitize_text(r["person"], 40),
+                            "installment": installment_label(r),
+                        }
+                    )
                 scheduled = [
                     {"month": m, "amount": money(c), "count": cnt}
                     for m, (c, cnt) in list(est.scheduled_by_month.items())[:MAX_ROWS]
@@ -850,10 +922,12 @@ class GranaTools:
                         "owner": sanitize_text(a["owner"]),
                         "closed_bills": closed,
                         "open_bill_estimate": {
+                            "method": "bill_month" if est.bill_month else "closing_date",
+                            "bill_month": est.bill_month,
                             "closing_date_used": est.closing_date.isoformat()
                             if est.closing_date
                             else None,
-                            "period_to": today.isoformat(),
+                            "period_to": None if est.bill_month else today.isoformat(),
                             "purchases": money(est.purchases_cents),
                             "n_purchases": est.n_purchases,
                             "early_payments": money(est.early_payments_cents),
@@ -877,10 +951,15 @@ class GranaTools:
                         "caveats": est.caveats,
                     }
                 )
+                if items:
+                    cards[-1]["open_bill_items"] = open_items[-MAX_ROWS:]
+                    cards[-1]["open_bill_items_omitted"] = max(len(open_items) - MAX_ROWS, 0)
         parts = []
         for c in cards:
             e = c["open_bill_estimate"]["estimated"]
-            parts.append(f"{c['account']}: fatura aberta ~{e['brl'] if e else 'sem estimativa'}")
+            exact = c["open_bill_estimate"]["method"] == "bill_month"
+            value = (e["brl"] if exact else f"~{e['brl']}") if e else "sem estimativa"
+            parts.append(f"{c['account']}: fatura aberta {value}")
         summary = "; ".join(parts) if parts else "Nenhum cartão de crédito encontrado"
         return {
             "cards": cards,
@@ -1436,14 +1515,18 @@ def build_server(
 
     @server.tool(
         annotations=_RO,
-        description="Faturas de cartão: últimas faturas fechadas, estimativa da fatura aberta "
-        "(compras desde o fechamento menos antecipações) e parcelas futuras por mês, com "
-        "ressalvas em 'caveats'. account: id, parte do nome do cartão ou nome do dono "
-        "(opcional). 'owner' diz de quem é cada cartão; 'open_bill_by_card' separa as compras "
+        description="Faturas de cartão: últimas faturas fechadas, valor da fatura aberta e "
+        "parcelas futuras por mês (o mês da fatura, quando o banco informa), com ressalvas em "
+        "'caveats'. Quando o banco informa o mês "
+        "de fatura de cada compra, a fatura aberta é exata (method 'bill_month'); senão é "
+        "estimada pelas compras desde o fechamento menos antecipações (method "
+        "'closing_date'). account: id, parte do nome do cartão ou nome do dono (opcional). "
+        "items=true lista as compras da fatura aberta ('quais compras caem na fatura que "
+        "vem?'). 'owner' diz de quem é cada cartão; 'open_bill_by_card' separa as compras "
         "da fatura aberta por final de cartão (adicionais) e pessoa.",
     )
-    def card_bills(account: str | None = None) -> dict[str, Any]:
-        return tools.card_bills(account)
+    def card_bills(account: str | None = None, items: bool = False) -> dict[str, Any]:
+        return tools.card_bills(account, items)
 
     @server.tool(
         annotations=_RO,
@@ -1488,8 +1571,10 @@ def build_server(
     @server.tool(
         annotations=_RO,
         description="Painel da casa: gasto do mês (com o mesmo período do mês anterior), "
-        "orçamentos por categoria com o quanto já foi usado, objetivos de economia, avisos e "
-        "investimentos que vencem ou saem da carência nos próximos 30 dias.",
+        "orçamentos por categoria com o quanto já foi usado, objetivos de economia, avisos, "
+        "faturas de cartão fechadas que vencem nos próximos 10 dias (com o que falta pagar e "
+        "as compras por pessoa) e investimentos que vencem ou saem da carência nos próximos "
+        "30 dias. Responde 'o que vence esta semana?'.",
     )
     def board() -> dict[str, Any]:
         return tools.board()

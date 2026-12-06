@@ -65,10 +65,11 @@ uv tool install git+https://github.com/throberto/grana-mcp@main   # atualize com
 | `compare_periods` | Um mês contra outro, por categoria |
 | `top_merchants` | Onde mais se gastou, em valor e em frequência |
 | `recurring_charges` | Assinaturas e cobranças mensais, com mudança de preço |
-| `card_bills` | Faturas fechadas, estimativa da fatura aberta e parcelas futuras |
+| `card_bills` | Faturas fechadas, fatura aberta e parcelas futuras. Quando o banco informa o mês da fatura de cada compra, o valor da fatura aberta é exato e `items=true` lista o que cai nela |
 | `balances` | Saldo de cada conta no último sync e, nos cartões, valor em aberto, limite e limite disponível |
 | `portfolio` | Carteira de investimentos por tipo, instituição, emissor, perfil ou origem: valor bruto e líquido, IR e IOF provisionados, disponível para resgate, taxa contratada, vencimento e fim da carência |
 | `investment_deadlines` | O que vence ou sai da carência nos próximos N dias (padrão 60). O `board` mostra os próximos 30 dias |
+| `board` | Painel da casa: gasto do mês, orçamentos, objetivos, avisos, faturas que vencem nos próximos 10 dias (com o que falta pagar) e vencimentos de investimentos |
 | `excluded_items` | O que ficou fora do gasto e por quê |
 | `find_transactions` | Lançamentos individuais (no máximo 50, com filtro obrigatório) |
 | `status` | Conexões, contas, donos, último sync e validade da autorização |

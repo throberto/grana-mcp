@@ -21,6 +21,7 @@
         "totalInstallments": 3,
         "cardNumber": "****0000",
         "purchaseDate": "2026-10-03",
+        "billForecastDate": "2026-11",
         "billId": null
       },
       "merchant": null,
@@ -68,7 +69,9 @@
       "operationType": null,
       "paymentData": null,
       "creditCardMetadata": {
-        "cardNumber": "XXXX XXXX XXXX 9999"
+        "cardNumber": "XXXX XXXX XXXX 9999",
+        "billForecastDate": "2026-10",
+        "billId": "55555555-5555-4555-8555-000000000001"
       },
       "merchant": null,
       "providerId": null,

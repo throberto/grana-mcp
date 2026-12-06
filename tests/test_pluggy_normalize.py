@@ -11,6 +11,7 @@ from grana_mcp.providers.base import AccountKind
 from grana_mcp.providers.pluggy import (
     _RawInvestment,
     account_kind,
+    bill_month,
     document_digits,
     mask_number,
     normalize_investment,
@@ -128,3 +129,18 @@ def test_normalize_investment_rounds_and_keeps_missing_as_none() -> None:
     assert fund.rate is None and fund.due_date is None and fund.invested_cents is None
     assert fund.grace_period_date is None and fund.income_tax_cents is None
     assert fund.withdrawable_cents is None and fund.issuer is None
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("2026-12", "2026-12"),
+        ("2026-12-01T00:00:00.000Z", "2026-12"),
+        ("0001-01", None),
+        ("2026-13", None),
+        ("", None),
+        (None, None),
+    ],
+)
+def test_bill_month(raw: str | None, expected: str | None) -> None:
+    assert bill_month(raw) == expected

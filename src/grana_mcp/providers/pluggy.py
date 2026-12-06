@@ -23,6 +23,7 @@ from __future__ import annotations
 import functools
 import json
 import logging
+import re
 import time
 from collections.abc import Callable, Iterator
 from datetime import UTC, date, datetime
@@ -139,6 +140,8 @@ class _RawCreditCardMetadata(_Raw):
     installmentNumber: int | None = None
     totalInstallments: int | None = None
     cardNumber: str | None = None
+    billForecastDate: str | None = None
+    billId: str | None = None
 
 
 class _RawMerchant(_Raw):
@@ -246,6 +249,14 @@ def card_last4(card_number: str | None) -> str | None:
     """Last 4 digits of ``creditCardMetadata.cardNumber``; nothing else is kept."""
     digits = "".join(c for c in card_number or "" if c.isdigit())
     return digits[-4:] if len(digits) >= 4 else None
+
+
+def bill_month(value: str | None) -> str | None:
+    """``YYYY-MM`` of ``creditCardMetadata.billForecastDate``; None when absent or bogus."""
+    m = re.match(r"(\d{4})-(\d{2})", value or "")
+    if m is None or int(m[1]) < 2000 or not 1 <= int(m[2]) <= 12:
+        return None
+    return f"{m[1]}-{m[2]}"
 
 
 def mask_number(number: str | None) -> str | None:
@@ -416,6 +427,8 @@ def normalize_transaction(raw: _RawTransaction, account: Account) -> Transaction
         installment_number=meta.installmentNumber if meta else None,
         installment_total=meta.totalInstallments if meta else None,
         card_number=card_last4(meta.cardNumber) if meta else None,
+        bill_month=bill_month(meta.billForecastDate) if meta else None,
+        bill_id=(meta.billId or None) if meta else None,
         counterpart_doc=counterpart,
         sign_mismatch=mismatch,
     )

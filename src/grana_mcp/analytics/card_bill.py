@@ -1,7 +1,13 @@
-"""Open credit card bill estimate (pure functions, no I/O).
+"""Open credit card bill (pure functions, no I/O).
 
-Pluggy's ``GET /bills`` only returns closed bills. The open bill is estimated
-from the card's transactions:
+Pluggy's ``GET /bills`` only returns closed bills. When the card's transactions
+carry the bill month the bank forecasts (``bill_month``), the open bill is the
+earliest month among purchases made after the last closing that are not on a
+closed bill yet, and it holds every transaction of that month not on a closed
+bill (future-dated installments included). Transactions without a month follow
+the date rules below.
+
+Without a bill month, the open bill is estimated by date:
 
 * purchases: debits (``amount_cents < 0``) with
   ``last_closing <= posted_date <= today``. Inclusive on the closing day:
@@ -24,8 +30,12 @@ SETTLEMENT_TOLERANCE_CENTS = 1
 PAYMENT_OPERATION = "PAGAMENTO_FATURA"
 PAYMENT_CATEGORY = "credit card payment"
 
+CAVEAT_ESTIMATE = "Estimativa: o valor oficial só existe quando a fatura fecha."
+CAVEAT_FORECAST = (
+    "Valor pelo mês de fatura que o banco informa em cada compra; ainda pode mudar até "
+    "o fechamento (compras novas, estornos)."
+)
 CAVEATS_BASE = (
-    "Estimativa: o valor oficial só existe quando a fatura fecha.",
     "Compras via NuPay (Nubank) ou outras linhas de crédito separadas (ex.: 'Limite "
     "Nupay') podem não aparecer como transações do Open Finance.",
     "Compras recentes podem ainda não ter chegado (o Meu Pluggy atualiza a cada 24 h).",
@@ -40,6 +50,8 @@ class CardTx:
     operation_type: str | None = None
     provider_category: str | None = None
     excluded_reason: str | None = None  # set by pipeline/dedupe.py
+    bill_month: str | None = None
+    bill_id: str | None = None
 
     @property
     def is_payment(self) -> bool:
@@ -72,6 +84,8 @@ class OpenBillEstimate:
     other_credits_cents: int = 0
     n_other_credits: int = 0
     estimated_cents: int | None = None
+    bill_month: str | None = None  # set when the bank's forecast month was used
+    item_ids: list[str] = field(default_factory=list)
     scheduled_by_month: dict[str, tuple[int, int]] = field(default_factory=dict)
     caveats: list[str] = field(default_factory=list)
 
@@ -82,12 +96,23 @@ def last_closed_bill(bills: Iterable[ClosedBill], today: date) -> ClosedBill | N
     return max(closed, key=lambda b: (b.closing_date or date.min, b.due_date), default=None)
 
 
-def scheduled_by_month(txs: Iterable[CardTx], today: date) -> dict[str, tuple[int, int]]:
-    """Debits dated after ``today``: ``{"YYYY-MM": (cents, count)}``, cents positive."""
+def scheduled_by_month(
+    txs: Iterable[CardTx], today: date, open_month: str | None = None
+) -> dict[str, tuple[int, int]]:
+    """Debits billed after the open bill: ``{"YYYY-MM": (cents, count)}``, cents positive.
+
+    With ``open_month``, keyed by the bank's bill month for the transactions that
+    have one; otherwise debits dated after ``today``, keyed by date.
+    """
     out: dict[str, tuple[int, int]] = {}
     for t in txs:
-        if t.posted_date > today and t.amount_cents < 0:
-            key = t.posted_date.strftime("%Y-%m")
+        if t.amount_cents >= 0 or t.bill_id:
+            continue
+        if open_month and t.bill_month:
+            key = t.bill_month if t.bill_month > open_month else None
+        else:
+            key = t.posted_date.strftime("%Y-%m") if t.posted_date > today else None
+        if key:
             cents, n = out.get(key, (0, 0))
             out[key] = (cents - t.amount_cents, n + 1)
     return dict(sorted(out.items()))
@@ -104,26 +129,46 @@ def estimate_open_bill(
         previous_bill_total_cents=previous.total_cents if previous else None,
         previous_bill_payment_id=None,
         previous_bill_payment_date=None,
-        scheduled_by_month=scheduled_by_month(txs, today),
         caveats=list(CAVEATS_BASE),
     )
     if previous is None or previous.closing_date is None:
-        est.caveats.insert(
-            0,
+        est.scheduled_by_month = scheduled_by_month(txs, today)
+        est.caveats[:0] = [
             "Nenhuma fatura fechada com data de fechamento: não dá para estimar a fatura aberta.",
-        )
+            CAVEAT_ESTIMATE,
+        ]
         return est
     closing = previous.closing_date
+    open_month = min(
+        (
+            t.bill_month
+            for t in txs
+            if t.bill_month and not t.bill_id and t.amount_cents < 0
+            and closing < t.posted_date <= today
+        ),
+        default=None,
+    )  # fmt: skip
+    est.bill_month = open_month
+    est.scheduled_by_month = scheduled_by_month(txs, today, open_month)
+    est.caveats.insert(0, CAVEAT_FORECAST if open_month else CAVEAT_ESTIMATE)
 
-    credits = sorted(
-        (t for t in txs if t.amount_cents > 0 and closing < t.posted_date <= today),
-        key=lambda t: (t.posted_date, t.id),
-    )
+    def in_open_bill(t: CardTx) -> bool:
+        if open_month and t.bill_month:
+            return t.bill_month == open_month and not t.bill_id
+        if t.amount_cents < 0:
+            return closing <= t.posted_date <= today
+        return closing < t.posted_date <= today
+
+    members = sorted((t for t in txs if in_open_bill(t)), key=lambda t: (t.posted_date, t.id))
+    credits = [t for t in members if t.amount_cents > 0]
+    # The payment of the previous bill may itself be listed on that bill.
     settlement = next(
         (
             t
-            for t in credits
-            if abs(t.amount_cents - previous.total_cents) <= SETTLEMENT_TOLERANCE_CENTS
+            for t in sorted(txs, key=lambda t: (t.posted_date, t.id))
+            if t.amount_cents > 0
+            and closing < t.posted_date <= today
+            and abs(t.amount_cents - previous.total_cents) <= SETTLEMENT_TOLERANCE_CENTS
         ),
         None,
     )
@@ -137,8 +182,8 @@ def estimate_open_bill(
             "fechamento foram descontados (a estimativa pode estar baixa).",
         )
 
-    for t in txs:
-        if t.amount_cents < 0 and closing <= t.posted_date <= today:
+    for t in members:
+        if t.amount_cents < 0:
             est.purchases_cents -= t.amount_cents
             est.n_purchases += 1
     for t in credits:
@@ -150,5 +195,6 @@ def estimate_open_bill(
         else:
             est.other_credits_cents += t.amount_cents
             est.n_other_credits += 1
+    est.item_ids = [t.id for t in members if settlement is None or t.id != settlement.id]
     est.estimated_cents = est.purchases_cents - est.early_payments_cents - est.other_credits_cents
     return est
