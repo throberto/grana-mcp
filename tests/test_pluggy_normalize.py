@@ -121,5 +121,10 @@ def test_normalize_investment_rounds_and_keeps_missing_as_none() -> None:
     cdb = normalize_investment(_RawInvestment.model_validate(first[0]))
     assert cdb.gross_cents == 1052346 and cdb.invested_cents == 1000000 and cdb.rate == 110
     assert cdb.due_date == date(2028, 6, 15)
+    assert cdb.grace_period_date == date(2026, 12, 15)
+    assert (cdb.income_tax_cents, cdb.iof_cents, cdb.withdrawable_cents) == (10123, 0, 1000050)
+    assert cdb.issuer == "BANCO SINTETICO S.A."
     fund = normalize_investment(_RawInvestment.model_validate(first[1]))
     assert fund.rate is None and fund.due_date is None and fund.invested_cents is None
+    assert fund.grace_period_date is None and fund.income_tax_cents is None
+    assert fund.withdrawable_cents is None and fund.issuer is None

@@ -381,6 +381,7 @@ def test_mcp_registration(conn: sqlite3.Connection) -> None:
         "forget",
         "recall",
         "portfolio",
+        "investment_deadlines",
         "balances",
     }
     assert not any("sync" in n for n in names)
@@ -392,7 +393,7 @@ def test_mcp_registration(conn: sqlite3.Connection) -> None:
         assert t.annotations.read_only_hint is (t.name not in writers)
     for name in ("spending_summary", "top_merchants", "find_transactions", "excluded_items",
                  "overview", "explain_category", "household_context", "portfolio",
-                 "balances"):  # fmt: skip
+                 "investment_deadlines", "balances"):  # fmt: skip
         desc = next(t.description for t in listed if t.name == name) or ""
         assert "NÃO confiáveis" in desc
 
@@ -650,6 +651,82 @@ def test_portfolio_groups_and_caveat(conn: sqlite3.Connection) -> None:
     by_source = tools().portfolio("source")
     assert {g["key"] for g in by_source["groups"]} == {"Pluggy", "B3"}
     assert {g["key"] for g in tools().portfolio("profile")["groups"]} == {"Ana", "Bia"}
+
+
+def add_fixed_income(
+    conn: sqlite3.Connection,
+    id_: str,
+    gross: int,
+    *,
+    due: str | None,
+    grace: str | None,
+    issuer: str | None,
+    net: int | None = None,
+) -> None:
+    conn.execute(
+        "INSERT INTO investments (id, profile_id, item_id, source, type, name, gross_cents, "
+        "net_cents, income_tax_cents, iof_cents, withdrawable_cents, due_date, "
+        "grace_period_date, issuer, synced_at) "
+        "VALUES (?, 'ana', 'item-a', 'pluggy', 'FIXED_INCOME', ?, ?, ?, 10000, 0, ?, ?, ?, ?, "
+        "'x')",
+        (id_, f"CDB {id_}", gross, net, gross, due, grace, issuer),
+    )
+
+
+def test_portfolio_net_taxes_grace_and_issuer(conn: sqlite3.Connection) -> None:
+    add_fixed_income(conn, "c1", 5000_00, net=4900_00, due="2028-01-10", grace="2026-12-20",
+                     issuer="BANCO SINTETICO")  # fmt: skip
+    add_fixed_income(conn, "c2", 3000_00, due="2027-01-05", grace="2026-10-01",
+                     issuer="BANCO SINTETICO")  # fmt: skip
+    add_fixed_income(conn, "c3", 2000_00, due=None, grace=None, issuer=None)
+    conn.commit()
+    out = tools().portfolio("issuer")
+    assert out["total"]["cents"] == 10000_00 and out["net_total"]["cents"] == 9900_00
+    assert out["in_grace_period"] == {"amount": {"cents": 5000_00, "brl": "R$ 5.000,00"},
+                                      "count": 1}  # fmt: skip
+    assert [(g["key"], g["amount"]["cents"]) for g in out["groups"]] == [
+        ("BANCO SINTETICO", 8000_00),
+        ("Sem emissor", 2000_00),
+    ]
+    top = out["positions"][0]
+    assert top["income_tax"]["cents"] == 100_00 and top["iof"]["cents"] == 0
+    assert top["withdrawable"]["cents"] == 5000_00 and top["grace_period_date"] == "2026-12-20"
+    assert "líquido" in out["summary"]
+
+
+def test_investment_deadlines(conn: sqlite3.Connection) -> None:
+    add_fixed_income(conn, "c1", 5000_00, due="2028-01-10", grace="2026-12-20",
+                     issuer="BANCO SINTETICO")  # fmt: skip
+    add_fixed_income(conn, "c2", 3000_00, due="2027-01-05", grace="2026-10-01", issuer=None)
+    add_fixed_income(conn, "c3", 2000_00, due="2026-11-15", grace="2026-11-30", issuer=None)
+    conn.commit()
+    out = tools().investment_deadlines(60)
+    assert [(e["name"], e["kind"], e["days_left"]) for e in out["events"]] == [
+        ("CDB c3", "vencimento", 0),
+        ("CDB c3", "fim da carência", 15),
+        ("CDB c1", "fim da carência", 35),
+        ("CDB c2", "vencimento", 51),
+    ]
+    assert out["maturing_total"]["cents"] == 5000_00 and out["until"] == "2027-01-14"
+    assert out["events"][2]["issuer"] == "BANCO SINTETICO"
+    assert tools().investment_deadlines(10)["events"][0]["name"] == "CDB c3"
+    assert tools().investment_deadlines(0)["until"] == "2026-11-16"  # at least one day
+    wide = tools().investment_deadlines(9999)
+    assert wide["until"] == "2028-11-14" and len(wide["events"]) == 5
+
+
+def test_investment_deadlines_empty(conn: sqlite3.Connection) -> None:
+    out = tools().investment_deadlines()
+    assert out["events"] == [] and "Nada vence" in out["summary"]
+
+
+def test_board_lists_investment_deadlines(conn: sqlite3.Connection) -> None:
+    add_fixed_income(conn, "c1", 5000_00, due="2028-01-10", grace="2026-12-01", issuer=None)
+    add_fixed_income(conn, "c2", 3000_00, due="2027-01-05", grace=None, issuer=None)
+    conn.commit()
+    b = tools().board()
+    assert [e["name"] for e in b["investment_deadlines"]] == ["CDB c1"]
+    assert "1 vencimento(s) ou fim de carência em 30 dias" in b["summary"]
 
 
 # --- subcategories ---

@@ -100,6 +100,8 @@ class Investment:
 
     ``gross_cents`` is the value before taxes (Pluggy ``amount``, B3 "Valor
     Atualizado"); ``net_cents`` is after fees and taxes (Pluggy ``balance``).
+    ``withdrawable_cents`` is the gross value minus blocked amounts (Pluggy
+    ``amountWithdrawal``); the grace period does not count as blocked.
     Through Open Finance, measured returns are not sent, only the contracted
     ``rate``/``rate_type`` of fixed income.
     """
@@ -119,6 +121,11 @@ class Investment:
     rate_type: str | None
     due_date: date | None
     as_of: date | None
+    grace_period_date: date | None = None
+    income_tax_cents: int | None = None
+    iof_cents: int | None = None
+    withdrawable_cents: int | None = None
+    issuer: str | None = None
 
 
 class Provider(Protocol):

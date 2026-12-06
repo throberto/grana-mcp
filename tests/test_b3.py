@@ -72,6 +72,7 @@ def test_parse_position(tmp_path: Path) -> None:
     assert selic.invested_cents is None and selic.gross_cents == 165075
     cdbs = [i for i in pos.investments if i.code == "CDB1"]
     assert len({c.id for c in cdbs}) == 2 and all(c.gross_cents == 100000 for c in cdbs)
+    assert all(c.issuer == "BANCO SINTETICO" for c in cdbs) and ipca.issuer is None
 
 
 def test_ids_are_stable_between_imports(tmp_path: Path) -> None:

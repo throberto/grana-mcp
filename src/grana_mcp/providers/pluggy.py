@@ -204,6 +204,11 @@ class _RawInvestment(_Raw):
     dueDate: str | None = None
     date: str | None = None
     currencyCode: str | None = None
+    gracePeriodDate: str | None = None
+    taxes: Decimal | None = None
+    taxes2: Decimal | None = None
+    amountWithdrawal: Decimal | None = None
+    issuer: str | None = None
 
 
 # --- Normalization (pure functions, unit-tested) ---
@@ -323,8 +328,9 @@ def _cents_or_none(value: Decimal | None) -> int | None:
 
 
 def normalize_investment(raw: _RawInvestment) -> Investment:
-    """Pluggy ``amount`` is gross (taxes included), ``balance`` is net. Through Open
-    Finance, ``rate``/``rateType``/``fixedAnnualRate`` are the contracted terms."""
+    """Pluggy ``amount`` is gross (taxes included), ``balance`` is net; ``taxes`` is
+    the provisioned income tax and ``taxes2`` the IOF. Through Open Finance,
+    ``rate``/``rateType``/``fixedAnnualRate`` are the contracted terms."""
     rate = raw.rate if raw.rate is not None else raw.fixedAnnualRate
     return Investment(
         id=raw.id,
@@ -342,6 +348,11 @@ def normalize_investment(raw: _RawInvestment) -> Investment:
         rate_type=raw.rateType,
         due_date=calendar_date(raw.dueDate) if raw.dueDate else None,
         as_of=calendar_date(raw.date) if raw.date else None,
+        grace_period_date=calendar_date(raw.gracePeriodDate) if raw.gracePeriodDate else None,
+        income_tax_cents=_cents_or_none(raw.taxes),
+        iof_cents=_cents_or_none(raw.taxes2),
+        withdrawable_cents=_cents_or_none(raw.amountWithdrawal),
+        issuer=raw.issuer or None,
     )
 
 

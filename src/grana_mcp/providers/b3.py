@@ -52,6 +52,7 @@ COLUMNS: dict[str, tuple[str, ...]] = {
     "invested": ("valor aplicado",),
     "rate_type": ("indexador",),
     "due": ("vencimento",),
+    "issuer": ("emissor",),
 }
 
 
@@ -252,6 +253,7 @@ def parse_position(path: Path, as_of: date) -> Position:
                     rate_type=cell(row, "rate_type"),
                     due_date=parse_date(due),
                     as_of=as_of,
+                    issuer=cell(row, "issuer"),
                 )
             )
         (read if len(investments) > n_before else skipped).append(sheet_name)
