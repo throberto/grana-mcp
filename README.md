@@ -37,6 +37,10 @@ grana-mcp sync      # por exemplo, no cron: 0 7 * * * uvx --from git+https://git
 grana-mcp doctor    # confere credenciais, autorização, permissões e schema
 ```
 
+### Fixar uma versão
+
+Os comandos acima usam a `main`. Para usar uma versão estável, acrescente a tag de um [release](https://github.com/throberto/grana-mcp/releases): `uvx --from git+https://github.com/throberto/grana-mcp@v0.2.0 grana-mcp serve`. As mudanças de cada versão estão no `CHANGELOG.md`.
+
 ### Atalho no terminal
 
 Os exemplos usam `grana-mcp` direto. Para não digitar o comando `uvx` inteiro toda vez, crie um alias no `~/.zshrc` (ou `~/.bashrc`) e abra um terminal novo:
@@ -132,6 +136,8 @@ uvx pre-commit install    # bloqueia commit de banco, extrato e CPF
 ```
 
 Os testes usam só dados sintéticos. Nunca commite dados reais, nem anonimizados.
+
+Convenções de idioma, commits (Conventional Commits) e PRs: veja o [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Créditos
 

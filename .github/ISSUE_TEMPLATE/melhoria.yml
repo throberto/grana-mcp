@@ -1,0 +1,24 @@
+name: Melhoria
+description: Ideia de funcionalidade ou recurso novo
+labels: [enhancement]
+body:
+  - type: textarea
+    id: pergunta
+    attributes:
+      label: O que eu poderia perguntar ao Claude
+      description: Exemplos de perguntas que passariam a funcionar.
+    validations:
+      required: true
+  - type: textarea
+    id: como
+    attributes:
+      label: Como fazer
+      description: Endpoint ou campo da Pluggy, tabela, ferramenta MCP afetada. Inclua links da documentação.
+  - type: dropdown
+    id: meu-pluggy
+    attributes:
+      label: Funciona no Meu Pluggy grátis?
+      options: [Sim, Não sei, "Não (recurso pago)"]
+  - type: markdown
+    attributes:
+      value: "Não cole dados reais (valores, CPF, extratos)."
