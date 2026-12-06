@@ -20,7 +20,7 @@ Precisa do [uv](https://docs.astral.sh/uv/) e de Python 3.12+.
 uvx --from git+https://github.com/throberto/grana-mcp grana-mcp init
 ```
 
-O assistente explica o Meu Pluggy, abre as páginas, pede o Client ID/Secret (o secret vai para o keyring do sistema), testa a conexão e roda o primeiro sync. O passo a passo detalhado está em [docs/setup-meu-pluggy.md](docs/setup-meu-pluggy.md).
+O assistente explica o Meu Pluggy, abre as páginas, pede o Client ID/Secret (o secret vai para o keyring do sistema), testa a conexão e roda o primeiro sync. O passo a passo detalhado está em [docs/setup-meu-pluggy.md](docs/setup-meu-pluggy.md). As referências do Open Finance Brasil, de onde vêm os dados, estão em [docs/open-finance.md](docs/open-finance.md).
 
 Depois, adicione o servidor no seu cliente MCP. No Claude Code:
 

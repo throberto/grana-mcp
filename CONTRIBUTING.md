@@ -85,4 +85,4 @@ uv run ruff check && uv run ruff format --check && uv run mypy
 uvx pre-commit install    # bloqueia commit de banco, extrato e CPF
 ```
 
-Ao mudar um campo vindo da Pluggy, atualize `docs/pluggy-mapping.md` com a fonte (link da documentação).
+Ao mudar um campo vindo da Pluggy, atualize `docs/pluggy-mapping.md` com a fonte: o link da documentação da Pluggy e, quando houver, o campo equivalente na especificação do Open Finance Brasil. As referências do Open Finance estão em [docs/open-finance.md](docs/open-finance.md).
