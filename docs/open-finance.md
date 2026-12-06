@@ -6,9 +6,15 @@ Use as duas juntas. Ao mapear um campo novo, cite em `docs/pluggy-mapping.md` o 
 
 ## Onde consultar
 
-- **Área do Desenvolvedor (padrões, guias, versões):** https://openfinancebrasil.atlassian.net/wiki/spaces/OF
+- **Área do Desenvolvedor (padrões, guias, versões):** https://openfinancebrasil.atlassian.net/wiki/spaces/OF/overview
+  - Especificações de APIs: https://openfinancebrasil.atlassian.net/wiki/spaces/OF/pages/17367659/Especifica+es+de+APIs
+  - Dados Cadastrais e Transacionais (Fase 2): https://openfinancebrasil.atlassian.net/wiki/spaces/OF/pages/17369300/Dados+Cadastrais+e+Transacionais+-+DC
+  - API Cartão de Crédito: https://openfinancebrasil.atlassian.net/wiki/spaces/OF/pages/17370864/DC+API+-+Cart+o+de+Cr+dito
+  - API Contas: https://openfinancebrasil.atlassian.net/wiki/spaces/OF/pages/17371726/DC+API+-+Contas
 - **Especificações das APIs (OpenAPI 3.0, versão atual e anteriores):** https://github.com/OpenBanking-Brasil/openapi/tree/main/swagger-apis
 - **Banco Central (regulação):** https://www.bcb.gov.br/estabilidadefinanceira/openfinance
+
+O portal e o repositório nem sempre estão na mesma versão (o portal pode anunciar uma versão que no repositório ainda é `beta`). Ao citar um campo, cite também a versão do YAML.
 
 Cada campo das especificações é marcado como obrigatório, opcional ou condicional (lista `required` do schema). Campo obrigatório ainda pode vir vazio ou genérico em alguma instituição, e a Pluggy pode não repassar. Por isso, o que só a especificação garante fica marcado como **NÃO VERIFICADO** no mapeamento até aparecer num sync real.
 
@@ -28,3 +34,9 @@ Cada campo das especificações é marcado como obrigatório, opcional ou condic
 | [`customers`](https://github.com/OpenBanking-Brasil/openapi/tree/main/swagger-apis/customers) | Dados cadastrais do titular | `/identity` (só o documento é lido) |
 | [`resources`](https://github.com/OpenBanking-Brasil/openapi/tree/main/swagger-apis/resources) | Recursos (contas, cartões, contratos) cobertos pelo consentimento | `/items/{id}` |
 | [`exchanges`](https://github.com/OpenBanking-Brasil/openapi/tree/main/swagger-apis/exchanges) | Operações de câmbio | não usado |
+
+## Campos já conferidos
+
+| Campo Open Finance | Campo Pluggy | Obrigatório? | Fonte | Em sync real |
+|---|---|---|---|---|
+| `CreditCardAccountsTransaction.identificationNumber`: os 4 últimos dígitos do cartão (PF) ou um identificador (PJ) | `creditCardMetadata.cardNumber` | Sim (`required`) | `credit-cards/2.4.0-beta.2.yml` | Preenchido em todas as transações do cartão, com um final por cartão (titular, adicionais e virtuais) |
