@@ -38,6 +38,11 @@ class Account:
     name: str
     number_masked: str | None
     currency: str
+    balance_cents: int | None = None
+    credit_limit_cents: int | None = None
+    available_credit_cents: int | None = None
+    institution: str | None = None
+    balance_as_of: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

@@ -66,6 +66,7 @@ uv tool install git+https://github.com/throberto/grana-mcp@main   # atualize com
 | `top_merchants` | Onde mais se gastou, em valor e em frequência |
 | `recurring_charges` | Assinaturas e cobranças mensais, com mudança de preço |
 | `card_bills` | Faturas fechadas, estimativa da fatura aberta e parcelas futuras |
+| `balances` | Saldo de cada conta no último sync e, nos cartões, valor em aberto, limite e limite disponível |
 | `portfolio` | Carteira de investimentos por tipo, instituição, perfil ou origem, com taxa contratada e vencimento |
 | `excluded_items` | O que ficou fora do gasto e por quê |
 | `find_transactions` | Lançamentos individuais (no máximo 50, com filtro obrigatório) |
@@ -144,6 +145,8 @@ Convenções de idioma, commits (Conventional Commits) e PRs: veja o [CONTRIBUTI
 Aprendizados sobre a API da Pluggy e o Meu Pluggy vieram de projetos MIT:
 [TrainedLoop/cashbook-mcp](https://github.com/TrainedLoop/cashbook-mcp) e
 [brunopedrazza/pluggy-mcp-server](https://github.com/brunopedrazza/pluggy-mcp-server).
+
+A lista de instituições financeiras (código do banco → nome) vem do [BancosBrasileiros](https://github.com/guibranco/BancosBrasileiros) (domínio público), que consolida a lista de participantes do STR do Banco Central. Os nomes são encurtados por `scripts/update_banks.py`; rode o script para atualizar.
 
 ## Licença
 
