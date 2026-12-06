@@ -1,0 +1,22 @@
+name: Bug
+description: Algo não funciona como deveria
+labels: [bug]
+body:
+  - type: textarea
+    id: oque
+    attributes:
+      label: O que aconteceu
+    validations:
+      required: true
+  - type: textarea
+    id: esperado
+    attributes:
+      label: O que era esperado
+  - type: textarea
+    id: passos
+    attributes:
+      label: Como reproduzir
+      description: Comando ou pergunta feita ao Claude, versão do grana-mcp e sistema.
+  - type: markdown
+    attributes:
+      value: "Não cole dados reais. Troque valores, nomes e documentos por exemplos."

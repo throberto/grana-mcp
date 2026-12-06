@@ -133,6 +133,8 @@ uvx pre-commit install    # bloqueia commit de banco, extrato e CPF
 
 Os testes usam só dados sintéticos. Nunca commite dados reais, nem anonimizados.
 
+Convenções de idioma, commits (Conventional Commits) e PRs: veja o [CONTRIBUTING.md](CONTRIBUTING.md).
+
 ## Créditos
 
 Aprendizados sobre a API da Pluggy e o Meu Pluggy vieram de projetos MIT:

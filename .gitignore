@@ -1,6 +1,5 @@
-# Claude Code (local only)
+# Claude Code (local only; o CLAUDE.md é versionado)
 .claude/
-CLAUDE.md
 HANDOFF.md
 
 # Python / uv
