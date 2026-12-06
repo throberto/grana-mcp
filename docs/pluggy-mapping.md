@@ -19,6 +19,7 @@ Fontes (consultadas em 15/11/2026):
 - **[REAL]** Formato observado numa resposta real de `GET /bills` (só as chaves e o formato das datas/valores; nenhum valor real foi guardado no repositório)
 - **[BP]** Fonte secundária, MIT: brunopedrazza/pluggy-mcp-server, `DESIGN.md`. São medições em 3 itens MeuPluggy reais.
 - **[INV]** https://docs.pluggy.ai/en/reference/investment/investments-list-by-cursor e https://docs.pluggy.ai/en/docs/products/investments.md (consultados em 05/12/2026).
+- **[OFB]** Especificação da API de cartões do Open Finance Brasil: https://github.com/OpenBanking-Brasil/openapi/blob/main/swagger-apis/credit-cards/2.3.0.yml
 - **[CB]** Fonte secundária, MIT: TrainedLoop/cashbook-mcp, `pluggy/normalize.py`, `classify.py` e `pluggy/client.py`.
 
 ## Endpoints usados (somente leitura)
@@ -101,7 +102,7 @@ Fase 3 (implementado, ver "Limpeza (dedupe)" abaixo): débito em conta com `cate
 - **Campo:** `creditCardMetadata.cardNumber`, "o número do cartão associado à transação", que "pode ser diferente do da conta se a compra foi feita com um cartão adicional ou virtual" [TX]. O exemplo da documentação é `"1234"`.
 - **Armazenamento:** só os 4 últimos dígitos, em `transactions.card_number`. O resto é descartado.
 - **Uso:** `grana-mcp card assign <final> <pessoa>` grava o dono do cartão em `card_owners`. A pessoa de uma compra é o dono do cartão; sem atribuição, vale o dono da conta.
-- **NÃO VERIFICADO:** se cada banco preenche o campo pela Open Finance. Sem ele, `card list` fica vazio e tudo continua com o dono da conta.
+- **Na Open Finance:** a API de cartões do Open Finance Brasil (`credit-cards-accounts`, schema `CreditCardAccountsTransaction`) tem `identificationNumber` **obrigatório** em cada transação: os 4 últimos dígitos do cartão para pessoa física, ou um identificador para pessoa jurídica [OFB]. A conta também lista os cartões em `paymentMethod` (`identificationNumber`, `isMultipleCreditCard`). **NÃO VERIFICADO:** se a Pluggy repassa esse campo em `cardNumber` nas conexões Meu Pluggy. Sem ele, `card list` fica vazio e tudo continua com o dono da conta.
 
 ### Categoria da Pluggy
 
