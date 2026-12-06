@@ -71,8 +71,6 @@ REFUND_OPERATION = "ESTORNO"
 # Documented bank-account operationType values (docs/products/transactions).
 TRANSFER_OPERATIONS = frozenset({"PIX", "TED", "DOC", "TRANSFERENCIA_MESMA_INSTITUICAO"})
 INVESTMENT_OPERATIONS = frozenset({"RESGATE_APLIC_FINANCEIRA"})
-# Pluggy's broad "Investments" label also lands on Pix to payment gateways and
-# debit-card purchases. With these operations it needs an investment-like description.
 PAYMENT_OPERATIONS = frozenset({"PIX", "TED", "DOC", "CARTAO", "BOLETO"})
 GENERIC_INVESTMENT_CATEGORY = "investments"
 # Pluggy category tree (docs/products/transaction-categorization), casefolded.

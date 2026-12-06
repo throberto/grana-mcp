@@ -187,7 +187,6 @@ PLUGGY_MAP: dict[str, str | None] = {
     "Same person transfer - CASH": TRANSFERS,
     "Alimony": TRANSFERS,
     "Donations": TRANSFERS,
-    # investments and card bills (already left out of spending by the dedupe step)
     "Investments": INVESTMENTS,
     "Automatic investment": INVESTMENTS,
     "Fixed income": INVESTMENTS,
@@ -210,8 +209,6 @@ PLUGGY_MAP: dict[str, str | None] = {
 }
 
 _TRANSFER_OPS = frozenset({"PIX", "TED", "DOC", "TRANSFERENCIA_MESMA_INSTITUICAO"})
-# Same guard as the dedupe step: Pluggy's broad "Investments" label on a Pix or a
-# card purchase is usually a payment, not an investment.
 _PAYMENT_OPS = frozenset({"PIX", "TED", "DOC", "CARTAO", "BOLETO"})
 
 _NON_ALNUM_RE = re.compile(r"[^a-z0-9]+")
