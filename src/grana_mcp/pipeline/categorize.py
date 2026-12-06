@@ -35,6 +35,8 @@ MATCH_TYPES: tuple[MatchType, ...] = ("contains", "regex", "merchant")
 
 FALLBACK = "Outros"
 TRANSFERS = "Transferências"
+INVESTMENTS = "Investimentos"
+CARD_PAYMENT = "Pagamento de fatura"
 TAXONOMY: tuple[str, ...] = (
     "Mercado",
     "Restaurantes",
@@ -54,6 +56,8 @@ TAXONOMY: tuple[str, ...] = (
     "Viagem",
     "Impostos e taxas",
     "Empréstimos",
+    INVESTMENTS,
+    CARD_PAYMENT,
     TRANSFERS,
     "Receitas",
     FALLBACK,
@@ -183,6 +187,13 @@ PLUGGY_MAP: dict[str, str | None] = {
     "Same person transfer - CASH": TRANSFERS,
     "Alimony": TRANSFERS,
     "Donations": TRANSFERS,
+    "Investments": INVESTMENTS,
+    "Automatic investment": INVESTMENTS,
+    "Fixed income": INVESTMENTS,
+    "Mutual funds": INVESTMENTS,
+    "Variable income": INVESTMENTS,
+    "Pension": INVESTMENTS,
+    "Credit card payment": CARD_PAYMENT,
     # income
     "Income": "Receitas",
     "Salary": "Receitas",
@@ -198,6 +209,8 @@ PLUGGY_MAP: dict[str, str | None] = {
 }
 
 _TRANSFER_OPS = frozenset({"PIX", "TED", "DOC", "TRANSFERENCIA_MESMA_INSTITUICAO"})
+_PAYMENT_OPS = frozenset({"PIX", "TED", "DOC", "CARTAO", "BOLETO"})
+
 _NON_ALNUM_RE = re.compile(r"[^a-z0-9]+")
 MAX_PATTERN = 120
 MIN_CONTAINS = 3
@@ -370,6 +383,13 @@ class TxText:
     counterpart_doc_type: str | None
 
 
+def _is_payment_labelled_investment(tx: TxText) -> bool:
+    op = (tx.operation_type or "").upper()
+    return tx.provider_category == "Investments" and (
+        op in _PAYMENT_OPS or op.startswith(("TRANSFERENCIA", "PAGAMENTO"))
+    )
+
+
 def categorize(tx: TxText, user_rules: Sequence[Rule], builtin_rules: Sequence[Rule]) -> str:
     merchant = clean_merchant(tx.description) or ""
     text = norm(" ".join(x for x in (tx.description, tx.provider_merchant) if x))
@@ -381,6 +401,8 @@ def categorize(tx: TxText, user_rules: Sequence[Rule], builtin_rules: Sequence[R
         if rule.matches(text, merchant_key):
             return rule.category
     mapped = PLUGGY_MAP.get(tx.provider_category or "")
+    if mapped == INVESTMENTS and _is_payment_labelled_investment(tx):
+        mapped = None
     if mapped:
         return mapped
     if tx.counterpart_doc_type == "CPF" and (tx.operation_type or "") in _TRANSFER_OPS:

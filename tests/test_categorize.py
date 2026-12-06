@@ -78,6 +78,16 @@ def test_pluggy_mapping_then_person_transfer_then_fallback() -> None:
     assert categorize(tx("QUALQUER", None)) == "Outros"
 
 
+def test_investment_and_card_payment_categories() -> None:
+    assert categorize(tx("Rendimento automatico", "Automatic investment")) == "Investimentos"
+    assert categorize(tx("COMPRA TESOURO DIRETO", "Fixed income")) == "Investimentos"
+    assert categorize(tx("RESGATE FUNDO", "Investments", op="OUTROS")) == "Investimentos"
+    assert categorize(tx("Pagamento recebido", "Credit card payment")) == "Pagamento de fatura"
+    # the broad label on a payment is not trusted
+    assert categorize(tx("Pix enviado GATEWAY", "Investments", op="PIX")) == "Outros"
+    assert categorize(tx("LOJA SINTETICA", "Investments", op="CARTAO")) == "Outros"
+
+
 def test_all_mapped_pluggy_categories_are_in_taxonomy() -> None:
     for value in cat.PLUGGY_MAP.values():
         assert value is None or value in cat.TAXONOMY
