@@ -20,12 +20,15 @@ Only counts and ids.
 
 from __future__ import annotations
 
+import functools
 import json
 import logging
 import time
 from collections.abc import Callable, Iterator
 from datetime import UTC, date, datetime
 from decimal import Decimal
+from importlib import resources
+from itertools import takewhile
 from typing import Any, Literal, Self
 from zoneinfo import ZoneInfo
 
@@ -94,6 +97,15 @@ class _RawItem(_Raw):
     lastUpdatedAt: datetime | None = None
 
 
+class _RawBankData(_Raw):
+    transferNumber: str | None = None  # "bank/branch/number", bank = COMPE code
+
+
+class _RawCreditData(_Raw):
+    creditLimit: Decimal | None = None
+    availableCreditLimit: Decimal | None = None
+
+
 class _RawAccount(_Raw):
     id: str
     itemId: str
@@ -102,6 +114,10 @@ class _RawAccount(_Raw):
     name: str | None = None
     number: str | None = None
     currencyCode: str | None = None
+    balance: Decimal | None = None
+    updatedAt: str | None = None
+    bankData: _RawBankData | None = None
+    creditData: _RawCreditData | None = None
 
 
 class _RawDocument(_Raw):
@@ -199,6 +215,25 @@ def account_kind(subtype: str | None, type_: str | None) -> AccountKind:
     if subtype == "CREDIT_CARD" or type_ == "CREDIT":
         return "credit_card"
     return "other"  # e.g. SAVINGS_ACCOUNT
+
+
+@functools.cache
+def bank_names() -> dict[str, str]:
+    """COMPE code -> friendly name (``rules/banks_br.json``, see scripts/update_banks.py)."""
+    text = resources.files("grana_mcp.rules").joinpath("banks_br.json").read_text("utf-8")
+    names: dict[str, str] = json.loads(text)
+    return names
+
+
+def institution_from_transfer_number(transfer_number: str | None) -> str | None:
+    """Institution name from the COMPE code in ``bankData.transferNumber``."""
+    if not transfer_number:
+        return None
+    code = "".join(takewhile(str.isdigit, transfer_number.strip()))
+    if not code:
+        return None
+    code = code.zfill(3)[-3:]
+    return bank_names().get(code, f"Banco {code}")
 
 
 def mask_number(number: str | None) -> str | None:
@@ -520,6 +555,17 @@ class PluggyClient:
                     name=raw.name or "",
                     number_masked=mask_number(raw.number),
                     currency=raw.currencyCode or "BRL",
+                    balance_cents=_cents_or_none(raw.balance),
+                    credit_limit_cents=_cents_or_none(
+                        raw.creditData.creditLimit if raw.creditData else None
+                    ),
+                    available_credit_cents=_cents_or_none(
+                        raw.creditData.availableCreditLimit if raw.creditData else None
+                    ),
+                    institution=institution_from_transfer_number(
+                        raw.bankData.transferNumber if raw.bankData else None
+                    ),
+                    balance_as_of=raw.updatedAt,
                 )
             )
         log.info("item %s: %d accounts", item_id, len(accounts))

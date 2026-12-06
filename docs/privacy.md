@@ -28,6 +28,8 @@ O servidor MCP roda por stdio e **não abre porta de rede**. Mas tudo o que uma 
 
 ## Investimentos
 
+O `balances` entrega o saldo de cada conta e, nos cartões, o valor em aberto e o limite, com o nome da conta, os 4 últimos dígitos e a instituição (deduzida do código do banco). O saldo é gravado a cada sync da Pluggy; contas importadas por OFX/CSV ficam sem saldo.
+
 O `portfolio` entrega cada posição (até 50): nome do ativo, código, instituição, quantidade, valor, taxa contratada e vencimento. Não há dado de pessoa física nesses campos, mas o valor de cada aplicação chega ao modelo. A planilha da B3 é lida no seu computador, sem rede, e só as posições são gravadas.
 
 ## Memória da casa

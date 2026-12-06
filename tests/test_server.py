@@ -381,6 +381,7 @@ def test_mcp_registration(conn: sqlite3.Connection) -> None:
         "forget",
         "recall",
         "portfolio",
+        "balances",
     }
     assert not any("sync" in n for n in names)
     for t in listed:
@@ -390,7 +391,8 @@ def test_mcp_registration(conn: sqlite3.Connection) -> None:
                    "post_notice", "delete_notice", "remember", "forget"}  # fmt: skip
         assert t.annotations.read_only_hint is (t.name not in writers)
     for name in ("spending_summary", "top_merchants", "find_transactions", "excluded_items",
-                 "overview", "explain_category", "household_context", "portfolio"):  # fmt: skip
+                 "overview", "explain_category", "household_context", "portfolio",
+                 "balances"):  # fmt: skip
         desc = next(t.description for t in listed if t.name == name) or ""
         assert "NÃO confiáveis" in desc
 
@@ -683,3 +685,37 @@ def test_subcategories_roll_up_to_parent(conn: sqlite3.Connection) -> None:
         "Financiamento > Veículo R$ 3.000,00"
         in t.explain_category("Financiamento")["subcategories"]
     )
+
+
+# --- balances ---
+
+
+def test_balances(conn: sqlite3.Connection) -> None:
+    empty = tools().balances()
+    assert empty["accounts_total"]["cents"] == 0
+    assert "sem saldo" in empty["summary"]
+    conn.execute(
+        "UPDATE accounts SET balance_cents = 1234_56, institution = 'XP', "
+        "balance_as_of = '2026-11-14T06:00:00Z' WHERE id = 'chk'"
+    )
+    conn.execute(
+        "UPDATE accounts SET balance_cents = 300_00, credit_limit_cents = 5000_00, "
+        "available_credit_cents = 4700_00 WHERE id = 'card'"
+    )
+    conn.commit()
+    out = tools().balances()
+    assert out["accounts_total"]["cents"] == 1234_56
+    assert out["accounts"][0]["institution"] == "XP"
+    assert out["accounts"][0]["as_of"] == "2026-11-14T06:00:00Z"
+    card = out["cards"][0]
+    assert (card["owed"]["cents"], card["limit"]["cents"], card["available"]["cents"]) == (
+        300_00,
+        5000_00,
+        4700_00,
+    )
+    assert "investimentos" in out["note"]
+    xp = tools().balances("xp")
+    assert len(xp["accounts"]) == 1 and xp["cards"] == []
+    assert tools().balances("bia")["cards"]  # by owner
+    none = tools().balances("santander")
+    assert none["accounts"] == [] and "Nenhuma conta" in none["summary"]

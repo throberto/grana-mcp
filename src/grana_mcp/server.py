@@ -909,6 +909,75 @@ class GranaTools:
             f"{group_by}: {head['key']} ({head['share_pct']}%).",
         }
 
+    def balances(self, account: str | None = None) -> dict[str, Any]:
+        """Balance snapshot per account, as of the last sync."""
+        with self._conn() as conn:
+            rows = conn.execute(
+                "SELECT a.*, COALESCE(pe.display_name, pr.display_name, i.profile_id) AS owner "
+                "FROM accounts a LEFT JOIN people pe ON pe.id = a.owner_person_id "
+                "LEFT JOIN items i ON i.id = a.item_id "
+                "LEFT JOIN profiles pr ON pr.id = i.profile_id ORDER BY a.kind, a.name, a.id"
+            ).fetchall()
+        if account:
+            needle = account.strip().lower()
+            rows = [
+                r
+                for r in rows
+                if r["id"] == account.strip()
+                or needle
+                in " ".join(
+                    str(r[k] or "") for k in ("name", "number_masked", "institution", "owner")
+                ).lower()
+            ]
+
+        def opt(cents: int | None) -> dict[str, Any] | None:
+            return money(cents) if cents is not None else None
+
+        accounts, cards, missing = [], [], 0
+        total = 0
+        for r in rows:
+            if r["balance_cents"] is None:
+                missing += 1
+            base = {
+                "id": r["id"],
+                "account": queries.account_label(r["name"], r["number_masked"]),
+                "institution": sanitize_text(r["institution"], 40) if r["institution"] else None,
+                "owner": sanitize_text(r["owner"], 40),
+                "as_of": r["balance_as_of"],
+            }
+            if r["kind"] == "credit_card":
+                cards.append(
+                    base
+                    | {
+                        "owed": opt(r["balance_cents"]),
+                        "limit": opt(r["credit_limit_cents"]),
+                        "available": opt(r["available_credit_cents"]),
+                    }
+                )
+            else:
+                accounts.append(base | {"kind": r["kind"], "balance": opt(r["balance_cents"])})
+                total += r["balance_cents"] or 0
+        if not rows:
+            summary = "Nenhuma conta encontrada" + (f" para '{account}'." if account else ".")
+        else:
+            summary = f"Saldo em {len(accounts)} conta(s): {format_brl(total)}"
+            if cards:
+                owed = sum(c["owed"]["cents"] for c in cards if c["owed"])
+                summary += f"; {len(cards)} cartão(ões) com {format_brl(owed)} em aberto"
+            summary += "."
+            if missing:
+                summary += f" {missing} conta(s) sem saldo (importadas por OFX/CSV ou ainda "
+                summary += "sem sync)."
+        return {
+            "accounts": accounts[:MAX_ROWS],
+            "accounts_total": money(total),
+            "cards": cards[:MAX_ROWS],
+            "note": "Saldo do último sync (o Meu Pluggy atualiza uma vez por dia); "
+            "'as_of' diz quando a instituição informou. Saldo de conta não inclui "
+            "investimentos: veja portfolio.",
+            "summary": summary,
+        }
+
     def household_context(self) -> dict[str, Any]:
         today = self._today()
         cards = self.card_bills()["cards"]
@@ -1381,6 +1450,16 @@ def build_server(
     )
     def portfolio(group_by: PortfolioGroup = "type") -> dict[str, Any]:
         return tools.portfolio(group_by)
+
+    @server.tool(
+        annotations=_RO,
+        description="Saldo de cada conta no último sync (ex.: 'qual o saldo da minha conta na "
+        "XP?'): contas com saldo e total, cartões com valor em aberto, limite e limite "
+        "disponível. account filtra por nome, final do número, instituição ou dono. Não "
+        "inclui investimentos (use portfolio). " + UNTRUSTED_SHORT,
+    )
+    def balances(account: str | None = None) -> dict[str, Any]:
+        return tools.balances(sanitize_text(account, 64) if account else None)
 
     @server.tool(
         annotations=_RO,

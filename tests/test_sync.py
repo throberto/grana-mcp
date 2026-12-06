@@ -209,3 +209,33 @@ def test_sync_investments_kept_when_consent_lapsed(store: db.Store) -> None:
     with fake.client() as c:
         sync_profile(store, c, PROFILE, today=TODAY)
     assert _count(store, "investments") == 3
+
+
+def test_sync_stores_account_balances(store: db.Store) -> None:
+    fake = FakePluggy()
+    with fake.client() as c:
+        sync_profile(store, c, PROFILE, today=TODAY)
+    rows = {
+        r["kind"]: r
+        for r in store.conn.execute(
+            "SELECT kind, balance_cents, credit_limit_cents, available_credit_cents, "
+            "institution, balance_as_of FROM accounts"
+        )
+    }
+    chk, card = rows["checking"], rows["credit_card"]
+    assert chk["balance_cents"] == 100050
+    assert chk["institution"] == "Banco 000"
+    assert chk["balance_as_of"] == "2026-11-14T06:00:00.000Z"
+    assert (card["balance_cents"], card["credit_limit_cents"], card["available_credit_cents"]) == (
+        30000,
+        500000,
+        470000,
+    )
+    # A later sync refreshes the snapshot.
+    fake.accounts["results"][0]["balance"] = 250.0
+    with fake.client() as c:
+        sync_profile(store, c, PROFILE, today=TODAY)
+    new = store.conn.execute(
+        "SELECT balance_cents FROM accounts WHERE kind = 'checking'"
+    ).fetchone()[0]
+    assert new == 25000
