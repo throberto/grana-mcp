@@ -36,7 +36,7 @@ FRIENDLY = {
     "323": "Mercado Pago",
     "336": "C6 Bank",
     "341": "Itaú",
-    "348": "Banco XP",
+    "348": "XP",
     "380": "PicPay",
     "403": "Cora",
     "422": "Safra",

@@ -245,7 +245,7 @@ def test_institution_from_transfer_number() -> None:
     from grana_mcp.providers.pluggy import institution_from_transfer_number as inst
 
     assert inst("102/0001/123456-7") == "XP Investimentos"
-    assert inst("348/0001/123456-7") == "Banco XP"
+    assert inst("348/0001/123456-7") == "XP"
     assert inst("104/1234/000123-4") == "Caixa"
     assert inst("33/0001/1") == "Santander"
     assert inst("336/0001/1") == "C6 Bank"
