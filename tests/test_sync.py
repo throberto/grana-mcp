@@ -7,6 +7,7 @@ import pytest
 
 from grana_mcp import config
 from grana_mcp.config import Profile
+from grana_mcp.pipeline.categorize import run_categorize
 from grana_mcp.store import db
 from grana_mcp.sync import sync_profile
 from tests.fakes import CARD_ID, ITEM_ID, FakePluggy, load
@@ -266,3 +267,16 @@ def test_sync_stores_bill_month_and_closed_bill(store: db.Store) -> None:
         ("0000", "2026-11", None),
         ("9999", "2026-10", "55555555-5555-4555-8555-000000000001"),
     ]
+
+
+def test_sync_stores_mcc_and_categorizes_by_it(store: db.Store) -> None:
+    fake = FakePluggy()
+    with fake.client() as c:
+        sync_profile(store, c, PROFILE, today=TODAY)
+    run_categorize(store.conn)
+    rows = store.conn.execute(
+        "SELECT card_number, mcc, category FROM transactions "
+        "WHERE account_id = ? AND card_number IS NOT NULL ORDER BY card_number",
+        (CARD_ID,),
+    ).fetchall()
+    assert [tuple(r) for r in rows] == [("0000", 5311, "Compras"), ("9999", 5817, "Assinaturas")]

@@ -20,7 +20,7 @@ from typing import Literal
 from grana_mcp.config import ensure_private_dir
 from grana_mcp.providers.base import Account, Bill, Investment, Item, Transaction
 
-LATEST_VERSION = 24  # bump together with a new store/migrations/NNNN_*.sql
+LATEST_VERSION = 25  # bump together with a new store/migrations/NNNN_*.sql
 _MIGRATION_RE = re.compile(r"^(\d{4})_[a-z0-9_]+\.sql$")
 
 # Provider-owned transaction columns. Re-syncs overwrite only these; columns
@@ -43,6 +43,7 @@ _TX_PROVIDER_COLUMNS = (
     "card_number",
     "bill_month",
     "bill_id",
+    "mcc",
 )
 
 
@@ -230,6 +231,7 @@ class Store:
                 tx.card_number,
                 tx.bill_month,
                 tx.bill_id,
+                tx.mcc,
             )
             existing = self.conn.execute(
                 f"SELECT {cols} FROM transactions WHERE id = ?",  # noqa: S608 - constant columns

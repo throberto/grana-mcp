@@ -555,12 +555,12 @@ def status() -> None:
 def category_add(
     pattern: str,
     category: str,
-    match_type: str = typer.Option("contains", help="contains | regex | merchant"),
+    match_type: str = typer.Option("contains", help="contains | regex | merchant | mcc"),
     priority: int = typer.Option(0, help="Maior vence entre regras do usuário."),
 ) -> None:
     """Cria uma regra (ex.: grana-mcp category add "padaria do bairro" Mercado) e recategoriza."""
     if match_type not in MATCH_TYPES:
-        typer.echo("match_type deve ser contains, regex ou merchant.", err=True)
+        typer.echo("match_type deve ser contains, regex, merchant ou mcc.", err=True)
         raise typer.Exit(1)
     with store_session() as store:
         try:

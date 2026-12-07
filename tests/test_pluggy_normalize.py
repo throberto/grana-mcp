@@ -14,6 +14,7 @@ from grana_mcp.providers.pluggy import (
     bill_month,
     document_digits,
     mask_number,
+    mcc_code,
     normalize_investment,
     posted_date,
     signed_cents,
@@ -144,3 +145,11 @@ def test_normalize_investment_rounds_and_keeps_missing_as_none() -> None:
 )
 def test_bill_month(raw: str | None, expected: str | None) -> None:
     assert bill_month(raw) == expected
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [(5812, 5812), ("0742", 742), (" 5411 ", 5411), (0, None), (10000, None), ("x", None)],
+)
+def test_mcc_code(raw: int | str | None, expected: int | None) -> None:
+    assert mcc_code(raw) == expected

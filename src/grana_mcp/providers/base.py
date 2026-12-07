@@ -68,6 +68,7 @@ class Transaction:
     # bill it is on, when it is on one.
     bill_month: str | None = None
     bill_id: str | None = None
+    mcc: int | None = None
 
 
 @dataclass(frozen=True, slots=True)

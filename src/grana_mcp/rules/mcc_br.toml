@@ -1,0 +1,286 @@
+# MCC (Merchant Category Code, ISO 18245) -> categoria do grana.
+#
+# Usado só quando nenhuma regra do usuário nem regra embutida casa com a descrição
+# (ver pipeline/categorize.py). O MCC vem em creditCardMetadata.payeeMCC (Pluggy) e
+# payeeMCC (Open Finance, API credit-cards), só em compras no cartão de crédito.
+#
+# Base: tabela SEGMENTO do Banco Central (Doc 6334, "Elaboração e Remessa de
+# Informações Relativas aos Cartões de Pagamento - Credenciadores", v. 2.1.1, seção
+# 3.11, vigente desde 30/09/2023). O BC diz que a lista não é exaustiva.
+# https://www.bcb.gov.br/content/estabilidadefinanceira/arranjos/Elabora%C3%A7%C3%A3o%20e%20Remessa%20de%20Informa%C3%A7%C3%B5es%20Relativas%20aos%20Cart%C3%B5es%20de%20Pagamento%20-%20Credenciadores%20-%20Doc%206334%20-%20v.%202.1.1.pdf
+#
+# - [[segment]]: um segmento do BC, com os códigos dele. category vazio = segmento
+#   vago demais (ex.: "Outros"), cai na categoria da Pluggy ou em "Outros".
+# - [[override]]: troca a categoria de códigos cujo segmento não serve para gasto
+#   pessoal (ex.: internet está em "Eletrônicos") e acrescenta códigos que o BC não
+#   lista (ex.: táxi), conferidos nos manuais da Visa e da Mastercard. category
+#   vazio tira o código do mapa.
+# - Faixas são inclusivas ("3000-3350"). Um código aparece em um só segmento e em
+#   um só override (o teste confere).
+#
+# O usuário troca qualquer código por uma categoria própria com uma regra
+# match_type "mcc" (ex.: 5812 -> "Alimentação > Restaurante").
+
+[[segment]]
+code = 401
+name = "Cuidados pessoais"
+category = ""
+codes = ["5977", "7298", "7230", "5997", "7297"]
+
+[[segment]]
+code = 402
+name = "Bares e Restaurantes"
+category = "Restaurantes"
+codes = ["5812", "5813", "5814", "7932"]
+
+[[segment]]
+code = 403
+name = "Companhias aéreas e afins"
+category = "Viagem"
+codes = ["3000-3350", "4511", "4582"]
+
+[[segment]]
+code = 404
+name = "Cultura e Esportes"
+category = "Lazer"
+codes = [
+  "7929", "7832", "7999", "7933", "5733", "5971", "5940", "5941", "7841", "7911",
+  "7941", "7994", "7997", "7996", "7991", "7998", "7992", "7922", "7829",
+]
+
+[[segment]]
+code = 405
+name = "Educação"
+category = "Educação"
+codes = ["8211", "8220", "8241", "8244", "8249", "8299", "8351"]
+
+[[segment]]
+code = 406
+name = "Eletrônicos e eletrodomésticos"
+category = "Compras"
+codes = [
+  "5816", "5045", "5722", "5732", "7622", "7629", "5065", "4816", "5734", "7372",
+  "7375", "7379", "5817", "5818", "5978", "5815",
+]
+
+[[segment]]
+code = 407
+name = "Farmácias e Cuidados com a saúde"
+category = "Farmácia"
+codes = ["5047", "5122", "5912", "5975", "5976"]
+
+[[segment]]
+code = 408
+name = "Grandes Atacadistas"
+category = "Mercado"
+codes = ["5300", "5715"]
+
+[[segment]]
+code = 409
+name = "Outros Serviços e Profissionais Liberais"
+category = ""
+codes = [
+  "7299", "7333", "7342", "7349", "7211", "7210", "7216", "8734", "5933", "7321",
+  "7322", "6211", "7339", "7395", "7399", "7221", "7261", "7273", "7276", "7277",
+  "7311", "7361", "7392", "7393", "5963", "5969", "8111", "8911", "8931", "8999",
+  "8699", "8398", "8641", "8651", "8661",
+]
+
+[[segment]]
+code = 410
+name = "Jogos e Loteria"
+category = "Lazer"
+codes = ["9406", "7995", "7800", "7801", "7802"]
+
+[[segment]]
+code = 411
+name = "Livrarias e afins"
+category = "Educação"
+codes = ["7338", "5192", "5735", "5942", "2741", "5044", "5111", "5943", "5994"]
+
+[[segment]]
+code = 412
+name = "Alimentação"
+category = "Mercado"
+codes = ["5422", "5441", "5451", "5462", "5499", "5811", "5199"]
+
+[[segment]]
+code = 413
+name = "Móveis e construção"
+category = "Moradia"
+codes = [
+  "7641", "5072", "7217", "5039", "5200", "5211", "5231", "5251", "5261", "5712",
+  "5713", "5714", "5718", "5719", "1520", "1711", "1731", "1740", "1750", "1799",
+  "7394", "7623", "7692", "5051", "5074", "5085", "5099", "5021", "5996", "0780",
+]
+
+[[segment]]
+code = 414
+name = "Pequenos supermercados e afins"
+category = "Mercado"
+codes = ["5411", "5331", "5399", "5999"]
+
+[[segment]]
+code = 415
+name = "Combustíveis e afins"
+category = "Combustível"
+codes = ["5542", "5983", "5541"]
+
+[[segment]]
+code = 416
+name = "Roupas, sapatos, acessórios e afins"
+category = "Vestuário"
+codes = [
+  "5655", "5137", "5139", "5611", "5621", "5631", "5651", "5661", "5681", "5691",
+  "5697", "5698", "7631", "5949", "5131", "5094", "5944", "7296", "7251", "5641",
+  "5699", "5948",
+]
+
+[[segment]]
+code = 417
+name = "Serviços médicos e afins"
+category = "Saúde"
+codes = ["8011", "8021", "8031", "8041", "8042", "8049", "8050", "8062", "4119", "8071", "8099"]
+
+[[segment]]
+code = 418
+name = "Turismo e afins"
+category = "Viagem"
+codes = [
+  "4722", "3501-3999", "7011", "7032", "4112", "4411", "4468", "3351-3500", "7512",
+  "7519", "4457", "7033",
+]
+
+[[segment]]
+code = 419
+name = "Autos, peças e afins"
+category = "Transporte"
+codes = [
+  "5198", "7513", "2842", "5013", "5511", "5521", "5531", "5532", "5533", "5551",
+  "5561", "5571", "5592", "7523", "7531", "7534", "7535", "7538", "7542", "7549",
+  "5598", "5599",
+]
+
+[[segment]]
+code = 420
+name = "Petshop"
+category = "Pets"
+codes = ["0742", "5995"]
+
+[[segment]]
+code = 421
+name = "Comércio e serviços em geral"
+category = "Compras"
+codes = [
+  "5946", "5998", "5921", "5993", "5931", "5932", "5937", "5947", "5950", "5970",
+  "5972", "5973", "5992", "5945", "7993", "7699", "5046", "8043", "5311", "5193",
+  "1761", "1771", "5169", "5172", "4784", "4789", "7012",
+]
+
+[[segment]]
+code = 422
+name = "Serviços Financeiros"
+category = ""
+codes = ["5271", "9311", "4829", "6012", "6051", "6513", "4900", "6540"]
+
+[[segment]]
+code = 423
+name = "Outros"
+category = ""
+codes = [
+  "5968", "5935", "8675", "7278", "2791", "0743", "0744", "0763", "5962", "5964",
+  "5966", "5967", "5310", "4214", "4215", "4225", "4814", "4815", "4821", "9950",
+]
+
+[[segment]]
+code = 424
+name = "Instituições Financeiras"
+category = ""
+codes = ["6010", "6011"]
+
+[[segment]]
+code = 425
+name = "Serviços Públicos"
+category = "Impostos e taxas"
+codes = ["9211", "9222", "9223", "9399", "9402"]
+
+[[segment]]
+code = 426
+name = "Seguros"
+category = "Impostos e taxas"
+codes = ["6300", "5960"]
+
+[[segment]]
+code = 427
+name = "Utilities (inclui telecom)"
+category = "Contas"
+codes = ["4812", "4899"]
+
+[[segment]]
+code = 428
+name = "Subadquirentes"
+category = ""
+codes = ["5965"]
+
+# --- ajustes para gasto pessoal ---
+
+[[override]]
+category = "Transporte"
+# táxi e aplicativos, ônibus urbano, metrô, ônibus rodoviário, posto de caminhão,
+# pedágio, serviços de transporte, aluguel de carro
+codes = ["4111", "4121", "4131", "7511", "4784", "4789", "3351-3500", "7512", "7519"]
+
+[[override]]
+category = "Combustível"
+codes = ["5552", "5172"]  # recarga de veículo elétrico, derivados de petróleo
+
+[[override]]
+category = "Viagem"
+codes = ["4723", "7012"]  # pacotes turísticos, timeshare
+
+[[override]]
+category = "Contas"
+codes = ["4814", "4815", "4816", "4821", "4900"]  # telefonia, internet, luz/água/gás
+
+[[override]]
+category = "Assinaturas"
+codes = ["5815", "5816", "5817", "5818", "5968"]  # mídia digital, jogos, apps, clubes
+
+[[override]]
+category = "Saúde"
+codes = ["5047", "5975", "5976", "7997", "8043"]  # equip. médico, aparelhos, academias, óticas
+
+[[override]]
+category = "Mercado"
+codes = ["5921"]  # adegas
+
+[[override]]
+category = "Restaurantes"
+codes = ["5811"]  # bufês
+
+[[override]]
+category = "Lazer"
+codes = ["7932", "7993"]  # bilhar, videogames
+
+[[override]]
+category = "Compras"
+codes = [
+  "5733", "5940", "5941", "5971",  # instrumentos, bicicletas, esportes, galerias
+  "5044", "5111", "5735", "5943", "5994",  # escritório, papelaria, discos, bancas
+  "5712", "5713", "5714", "5718", "5719", "5021", "5996",  # móveis e casa
+  "5331", "5310", "5964", "5977", "4812",  # variedades, descontos, catálogo, cosméticos, celulares
+]
+
+[[override]]
+category = "Moradia"
+codes = ["7342", "7349", "1761", "1771"]  # dedetização, limpeza, telhados, concreto
+
+[[override]]
+category = "Impostos e taxas"
+codes = ["9311"]  # pagamento de impostos
+
+[[override]]
+category = ""
+# vagos: alimentos/bens não duráveis e duráveis no atacado, varejo diverso, correios,
+# reparos diversos
+codes = ["5199", "5099", "5399", "5999", "9402", "7699"]
