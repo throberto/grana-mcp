@@ -888,29 +888,38 @@ class GranaTools:
                             "n_payments": n_pay,
                         }
                     )
-                by_card = [
-                    {
-                        "card": card_label(r["card_number"]),
-                        "person": sanitize_text(r["person"], 40),
-                        "purchases": money(r["cents"]),
-                        "count": r["n"],
-                    }
-                    for r in queries.card_purchases_by_card(conn, est.item_ids)
-                ]
+                # Sources of expected installments are on the previous bill, never members.
+                expected = {e.source_id: e for e in est.expected_installments}
+                by_card_totals: dict[tuple[str, str], list[int]] = {}
                 open_items = []
-                for r in queries.card_bill_items(conn, est.item_ids) if items else []:
-                    description, _ = tx_text(r, household)
-                    open_items.append(
-                        {
-                            "date": r["posted_date"],
-                            "amount": money(r["amount_cents"]),
-                            "description": description,
-                            "category": sanitize_text(r["cat"]),
-                            "card": card_label(r["card_number"]),
-                            "person": sanitize_text(r["person"], 40),
-                            "installment": installment_label(r),
-                        }
-                    )
+                for r in queries.card_bill_items(conn, [*est.item_ids, *expected]):
+                    e = expected.get(r["id"])
+                    cents = e.amount_cents if e else r["amount_cents"]
+                    if cents < 0 and (e or r["excluded_reason"] is None):
+                        key = (card_label(r["card_number"]), sanitize_text(r["person"], 40) or "")
+                        acc = by_card_totals.setdefault(key, [0, 0])
+                        acc[0] -= cents
+                        acc[1] += 1
+                    if items:
+                        description, _ = tx_text(r, household)
+                        open_items.append(
+                            {
+                                "date": None if e else r["posted_date"],
+                                "amount": money(cents),
+                                "description": description,
+                                "category": sanitize_text(r["cat"]),
+                                "card": card_label(r["card_number"]),
+                                "person": sanitize_text(r["person"], 40),
+                                "installment": f"{e.number}/{e.total}"
+                                if e
+                                else installment_label(r),
+                                "expected": e is not None,
+                            }
+                        )
+                by_card = [
+                    {"card": k[0], "person": k[1], "purchases": money(v[0]), "count": v[1]}
+                    for k, v in sorted(by_card_totals.items(), key=lambda kv: -kv[1][0])
+                ]
                 scheduled = [
                     {"month": m, "amount": money(c), "count": cnt}
                     for m, (c, cnt) in list(est.scheduled_by_month.items())[:MAX_ROWS]
@@ -932,6 +941,10 @@ class GranaTools:
                             "period_to": None if est.by_bank else today.isoformat(),
                             "purchases": money(est.purchases_cents),
                             "n_purchases": est.n_purchases,
+                            "expected_installments": money(
+                                sum(-e.amount_cents for e in est.expected_installments)
+                            ),
+                            "n_expected_installments": len(est.expected_installments),
                             "early_payments": money(est.early_payments_cents),
                             "n_early_payments": est.n_early_payments,
                             "other_credits": money(est.other_credits_cents),
@@ -1521,7 +1534,9 @@ def build_server(
         "futuras por mês, com ressalvas em 'caveats'. Quando o banco marca as compras que já "
         "estão numa fatura fechada, a fatura aberta são as compras que ainda não estão em "
         "nenhuma, do último fechamento até a véspera do próximo (method 'bill_id'); isso "
-        "também resolve as compras do dia do fechamento. Senão, ela é estimada pelas compras "
+        "também resolve as compras do dia do fechamento. A próxima parcela de cada compra "
+        "parcelada da fatura anterior entra como prevista ('expected' nos items), porque o "
+        "banco só a manda quando é lançada. Senão, ela é estimada pelas compras "
         "desde o fechamento menos antecipações (method 'closing_date'). account: id, parte do "
         "nome do cartão ou nome do dono (opcional). items=true lista as compras da fatura "
         "aberta ('quais compras caem na fatura que vem?'). 'owner' diz de quem é cada cartão; "

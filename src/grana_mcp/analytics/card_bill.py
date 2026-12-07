@@ -4,7 +4,9 @@ Pluggy's ``GET /bills`` only returns closed bills. When the bank marks the
 transactions that are on a closed bill (``bill_id``, Open Finance ``billId``),
 the open bill holds the transactions without ``bill_id`` from the last closing
 up to the day before the next one (last closing + one month), future-dated
-installments included; the previous bill's payment is left out as below.
+installments included; the previous bill's payment is left out as below. Banks
+that only send an installment once it is billed leave the open bill without them,
+so the next installment of each purchase on the previous bill is expected.
 
 Otherwise the open bill is estimated by date:
 
@@ -55,6 +57,8 @@ class CardTx:
     excluded_reason: str | None = None  # set by pipeline/dedupe.py
     bill_month: str | None = None
     bill_id: str | None = None
+    installment_number: int | None = None
+    installment_total: int | None = None
 
     @property
     def is_payment(self) -> bool:
@@ -71,6 +75,16 @@ class ClosedBill:
     closing_date: date | None
     due_date: date
     total_cents: int
+
+
+@dataclass(frozen=True, slots=True)
+class ExpectedInstallment:
+    """Next installment of a purchase on the previous bill, not sent by the bank yet."""
+
+    source_id: str
+    number: int
+    total: int
+    amount_cents: int
 
 
 @dataclass
@@ -90,6 +104,7 @@ class OpenBillEstimate:
     by_bank: bool = False  # the bank marks closed-bill transactions (bill_id)
     next_closing_date: date | None = None
     unbilled_before_closing: int = 0
+    expected_installments: list[ExpectedInstallment] = field(default_factory=list)
     item_ids: list[str] = field(default_factory=list)
     scheduled_by_month: dict[str, tuple[int, int]] = field(default_factory=dict)
     caveats: list[str] = field(default_factory=list)
@@ -202,6 +217,10 @@ def estimate_open_bill(
         if t.amount_cents < 0:
             est.purchases_cents -= t.amount_cents
             est.n_purchases += 1
+    if est.by_bank:
+        older = [b.closing_date for b in bills if b.closing_date and b.closing_date < closing]
+        cycle_start = max(older, default=closing - timedelta(days=31))
+        _expect_installments(est, txs, previous.id, cycle_start, next_closing)
     for t in credits:
         if settlement is not None and t.id == settlement.id:
             continue
@@ -212,5 +231,50 @@ def estimate_open_bill(
             est.other_credits_cents += t.amount_cents
             est.n_other_credits += 1
     est.item_ids = [t.id for t in members if settlement is None or t.id != settlement.id]
-    est.estimated_cents = est.purchases_cents - est.early_payments_cents - est.other_credits_cents
+    expected = sum(-e.amount_cents for e in est.expected_installments)
+    est.estimated_cents = (
+        est.purchases_cents + expected - est.early_payments_cents - est.other_credits_cents
+    )
     return est
+
+
+def _expect_installments(
+    est: OpenBillEstimate,
+    txs: list[CardTx],
+    previous_id: str,
+    cycle_start: date,
+    next_closing: date,
+) -> None:
+    """Installments the bank only sends once billed: the next one of each purchase on the
+    previous bill joins the open bill, the rest are scheduled one per month."""
+    sent = {
+        (t.amount_cents, t.installment_number, t.installment_total)
+        for t in txs
+        if not t.bill_id and t.installment_number
+    }
+    for t in sorted(txs, key=lambda t: (t.posted_date, t.id)):
+        n, total = t.installment_number, t.installment_total
+        if (
+            t.bill_id != previous_id
+            or not n
+            or not total
+            or n >= total
+            or t.amount_cents >= 0
+            or t.posted_date <= cycle_start
+            or (t.amount_cents, n + 1, total) in sent
+        ):
+            continue
+        est.expected_installments.append(ExpectedInstallment(t.id, n + 1, total, t.amount_cents))
+        month = next_closing
+        for _ in range(n + 2, total + 1):
+            month = add_month(month)
+            key = month.strftime("%Y-%m")
+            cents, count = est.scheduled_by_month.get(key, (0, 0))
+            est.scheduled_by_month[key] = (cents - t.amount_cents, count + 1)
+    est.scheduled_by_month = dict(sorted(est.scheduled_by_month.items()))
+    if est.expected_installments:
+        est.caveats.insert(
+            0,
+            f"{len(est.expected_installments)} parcela(s) prevista(s) a partir da fatura "
+            "anterior: o banco só manda a parcela quando ela é lançada.",
+        )

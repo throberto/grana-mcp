@@ -48,3 +48,25 @@ Cada campo das especificações é marcado como obrigatório, opcional ou condic
 | `CreditCardAccountsTransaction.billForecastDate`: mês e ano (`AAAA-MM`) em que a transação ou parcela será faturada, em fatura aberta, futura ou fechada | `creditCardMetadata.billForecastDate` | Sim (`required`) na 2.4.0-beta.2; não existe na 2.3.1, a última estável | `credit-cards/2.4.0-beta.2.yml` | Preenchido em todas as transações do cartão, no formato `AAAA-MM`, mas uma mesma fatura fechada tinha compras com dois meses diferentes. Não usado |
 | `CreditCardAccountsTransaction.billId`: fatura onde a transação consta, só para fatura fechada | `creditCardMetadata.billId` | Não | `credit-cards/2.4.0-beta.2.yml` | Preenchido nas transações de faturas fechadas (mesmo id do `/bills`) e vazio na fatura aberta. Usado para separar a fatura aberta |
 | `CreditCardAccountsTransaction.billPostDate`: data em que a transação entrou na fatura (`0001-01-01` se ainda não entrou) | `creditCardMetadata.billPostDate` | Sim (`required`); a data fictícia só é definida na 2.4.0-beta.2 | `credit-cards/2.4.0-beta.2.yml` | Preenchido; não usado |
+
+## Parcelas e fatura aberta: especificação × Pluggy × o que chega
+
+**O que a especificação diz** (`credit-cards/2.4.0-beta.2.yml`, `CreditCardAccountsTransaction`):
+
+- As listas de transações (`/transactions`, `/transactions-current`) trazem "transações após conciliado". Nada obriga a instituição a mandar parcelas futuras antes de serem lançadas.
+- Cada parcela é uma transação, com `chargeIdentificator` (número da parcela) e `chargeNumber` (quantidade). O `transactionDateTime` "deve ser idêntico em todas as parcelas", ou seja, a data da compra.
+- `billId` identifica a fatura onde a transação consta e só vem em fatura fechada.
+- `billForecastDate` (`AAAA-MM`) é o mês "em que a transação/parcela será faturada, podendo ser uma fatura aberta, futura ou fechada". Para transação futura, o mês pode mudar se o cliente mudar o ciclo. O campo não existe na 2.3.1, a última versão estável.
+- `billPostDate` é a data em que a transação entrou na fatura, ou `0001-01-01` enquanto não entrou.
+
+**O que a Pluggy diz** ([parcelamento](https://docs.pluggy.ai/en/docs/products/credit-card-installments.md)): há dois padrões de banco. No **A**, todas as parcelas chegam de uma vez: a primeira com a data da compra e as demais com o `billPostDate`. No **B**, cada parcela só chega quando a fatura dela fecha, já com `billId` e `POSTED`. Na fatura aberta, tudo vem `PENDING` e sem `billId`. Os campos `installmentNumber`/`totalInstallments` da Pluggy correspondem a `chargeIdentificator`/`chargeNumber`, e `paymentType` `SINGLE`/`INSTALLMENT` corresponde a `A_VISTA`/`A_PRAZO`.
+
+**O que chegou numa conexão real:**
+
+- Parcelas no padrão B: a parcela da fatura aberta ainda não existe como transação. Por isso o grana prevê a próxima parcela de cada compra parcelada da fatura anterior. A conta bateu com o app do banco.
+- Compras da fatura aberta: `PENDING`, sem `billId`, como diz a Pluggy.
+- `billId` nas transações bate com os ids do `/bills`.
+- Divergência 1: numa mesma fatura fechada havia compras com dois `billForecastDate` diferentes, e as da fatura aberta repetiam o mês das últimas compras da fatura fechada. O campo não serve para dizer em qual fatura a compra cai.
+- Divergência 2: uma fatura antiga trazia, com o `billId` dela, parcelas de meses seguintes (com `billForecastDate` até meses à frente e a data da compra). Pela especificação, `billId` é a fatura onde a transação consta, então essas parcelas não deveriam estar ali. O grana não as conta na fatura aberta.
+- Também apareceu uma cópia pendente, sem `billId`, de uma compra já lançada numa fatura fechada.
+
