@@ -25,7 +25,7 @@ FRIENDLY = {
     "041": "Banrisul",
     "070": "BRB",
     "077": "Inter",
-    "102": "XP",
+    "102": "XP Investimentos",
     "104": "Caixa",
     "197": "Stone",
     "208": "BTG Pactual",
