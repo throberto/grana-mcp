@@ -531,8 +531,8 @@ class GranaTools:
         people: list[str] | None = None,
     ) -> dict[str, Any]:
         q = sanitize_text(query, 64) if query else None
-        cat = sanitize_text(category, 64) if category else None
-        if not q and not cat:
+        cat_q = sanitize_text(category, 64) if category else None
+        if not q and not cat_q:
             raise ToolError("Informe 'query' ou 'category'.")
         p = self._period(period)
         k = clamp_n(limit)
@@ -540,7 +540,7 @@ class GranaTools:
         with self._conn() as conn:
             household = queries.household_hashes(conn)
             rows, total = queries.find_rows(
-                conn, p, query=q, category=cat, profiles=self._filters(profiles, people), limit=k
+                conn, p, query=q, category=cat_q, profiles=self._filters(profiles, people), limit=k
             )
         out = []
         for r in rows:
@@ -557,6 +557,7 @@ class GranaTools:
                     "person": sanitize_text(r["person"]),
                     "status": r["status"],
                     "installment": installment_label(r),
+                    "mcc": cat.mcc_label(r["mcc"]),
                     "excluded_reason": r["excluded_reason"],
                     "scheduled": r["posted_date"] > today.isoformat(),
                 }
@@ -566,7 +567,7 @@ class GranaTools:
             summary += f"; mostrando as {len(out)} mais recentes"
         return {
             "period": p.as_dict(),
-            "filters": {"query": q, "category": cat},
+            "filters": {"query": q, "category": cat_q},
             "total_matches": total,
             "truncated": total > len(out),
             "rows": out,
@@ -1603,7 +1604,9 @@ def build_server(
         description="Cria uma regra de categoria do usuário (só no banco local) e "
         "recategoriza todo o histórico. Use quando o usuário pedir para corrigir uma "
         "categoria. match_type: 'contains' (palavras inteiras; '*' no fim = prefixo), "
-        "'regex' ou 'merchant' (nome exato). Categorias padrão: "
+        "'regex', 'merchant' (nome exato) ou 'mcc' (código do estabelecimento nas compras "
+        "no cartão, ex.: '5812' ou faixa '5811-5814'; veja o campo mcc de find_transactions). "
+        "Categorias padrão: "
         + ", ".join(cat.TAXONOMY)
         + ". Só crie regras que o usuário pediu explicitamente.",
     )

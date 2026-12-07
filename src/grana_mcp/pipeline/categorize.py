@@ -4,9 +4,10 @@ Order (first match wins):
 
 1. user rules (``category_rules`` with ``origin='user'``, highest priority first);
 2. built-in Brazilian rules (``rules/categories_br.toml``, file order);
-3. Pluggy's category mapped to our taxonomy (vague ones such as "Services" are skipped);
-4. Pix/transfer to a natural person (CPF) -> "Transferências";
-5. "Outros".
+3. card purchase MCC mapped by ``rules/mcc_br.toml``;
+4. Pluggy's category mapped to our taxonomy (vague ones such as "Services" are skipped);
+5. Pix/transfer to a natural person (CPF) -> "Transferências";
+6. "Outros".
 
 Built-in rules come before Pluggy's category on purpose: on real data Pluggy
 labels debit-card purchases at supermarkets as "Shopping" and many Pix
@@ -25,13 +26,14 @@ import unicodedata
 from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass
+from functools import cache
 from importlib import resources
 from typing import Literal
 
 log = logging.getLogger(__name__)
 
-MatchType = Literal["contains", "regex", "merchant"]
-MATCH_TYPES: tuple[MatchType, ...] = ("contains", "regex", "merchant")
+MatchType = Literal["contains", "regex", "merchant", "mcc"]
+MATCH_TYPES: tuple[MatchType, ...] = ("contains", "regex", "merchant", "mcc")
 
 FALLBACK = "Outros"
 TRANSFERS = "Transferências"
@@ -290,8 +292,11 @@ class Rule:
     origin: Literal["builtin", "user"]
     priority: int = 0
     rule_id: int | None = None
+    mcc_range: tuple[int, int] | None = None
 
-    def matches(self, text: str, merchant: str) -> bool:
+    def matches(self, text: str, merchant: str, mcc: int | None = None) -> bool:
+        if self.mcc_range is not None:
+            return mcc is not None and self.mcc_range[0] <= mcc <= self.mcc_range[1]
         if self.match_type == "merchant":
             return merchant == self.pattern
         return self.regex.search(text) is not None
@@ -299,6 +304,21 @@ class Rule:
 
 class RuleError(ValueError):
     """Invalid user rule (message is safe to show)."""
+
+
+_MCC_RE = re.compile(r"^\s*(\d{1,4})\s*(?:-\s*(\d{1,4})\s*)?$")
+
+
+def parse_mcc_range(pattern: str) -> tuple[int, int]:
+    """``"5812"`` -> (5812, 5812); ``"5811-5814"`` -> (5811, 5814)."""
+    m = _MCC_RE.match(pattern or "")
+    if not m:
+        raise RuleError("MCC deve ser um código de 4 dígitos (5812) ou uma faixa (5811-5814)")
+    low = int(m.group(1))
+    high = int(m.group(2) or low)
+    if not 0 < low <= high:
+        raise RuleError("faixa de MCC inválida")
+    return low, high
 
 
 def _word_regex(pattern: str) -> re.Pattern[str]:
@@ -340,8 +360,12 @@ def make_rule(
     key = norm(pattern.rstrip("*"))
     if match_type == "contains" and len(key.replace(" ", "")) < MIN_CONTAINS:
         raise RuleError(f"padrão curto demais (mín. {MIN_CONTAINS} letras/dígitos)")
+    never = re.compile("$^")
+    if match_type == "mcc":
+        low, high = parse_mcc_range(pattern)
+        label = f"{low:04d}" if low == high else f"{low:04d}-{high:04d}"
+        return Rule(category, match_type, label, never, origin, priority, rule_id, (low, high))
     if match_type == "merchant":
-        never = re.compile("$^")
         return Rule(category, match_type, norm(pattern), never, origin, priority, rule_id)
     return Rule(category, match_type, pattern, _word_regex(pattern), origin, priority, rule_id)
 
@@ -355,6 +379,50 @@ def load_builtin_rules() -> list[Rule]:
         for pattern in block["patterns"]:
             rules.append(make_rule(pattern, block["category"], origin="builtin"))
     return rules
+
+
+@dataclass(frozen=True)
+class MccInfo:
+    segment: str | None
+    category: str | None
+
+
+def _expand(codes: Sequence[str]) -> list[int]:
+    out: list[int] = []
+    for code in codes:
+        low, high = parse_mcc_range(code)
+        out.extend(range(low, high + 1))
+    return out
+
+
+@cache
+def load_mcc_table() -> dict[int, MccInfo]:
+    """Central Bank segment of each MCC and the category it maps to (None = no opinion)."""
+    data = tomllib.loads(
+        resources.files("grana_mcp.rules").joinpath("mcc_br.toml").read_text("utf-8")
+    )
+    table: dict[int, MccInfo] = {}
+    for block in data.get("segment", []):
+        for n in _expand(block["codes"]):
+            table[n] = MccInfo(block["name"], block["category"] or None)
+    for block in data.get("override", []):
+        for n in _expand(block["codes"]):
+            segment = table[n].segment if n in table else None
+            table[n] = MccInfo(segment, block["category"] or None)
+    return table
+
+
+def mcc_label(mcc: int | None) -> str | None:
+    """``"5812 · Bares e Restaurantes"``; just the code when the segment is unknown."""
+    if mcc is None:
+        return None
+    info = load_mcc_table().get(mcc)
+    return f"{mcc:04d} · {info.segment}" if info and info.segment else f"{mcc:04d}"
+
+
+def mcc_category(mcc: int | None) -> str | None:
+    info = load_mcc_table().get(mcc) if mcc is not None else None
+    return info.category if info else None
 
 
 def load_user_rules(conn: sqlite3.Connection) -> list[Rule]:
@@ -381,6 +449,7 @@ class TxText:
     provider_category: str | None
     operation_type: str | None
     counterpart_doc_type: str | None
+    mcc: int | None = None
 
 
 def _is_payment_labelled_investment(tx: TxText) -> bool:
@@ -395,11 +464,13 @@ def categorize(tx: TxText, user_rules: Sequence[Rule], builtin_rules: Sequence[R
     text = norm(" ".join(x for x in (tx.description, tx.provider_merchant) if x))
     merchant_key = norm(tx.provider_merchant or merchant)
     for rule in user_rules:
-        if rule.matches(text, merchant_key):
+        if rule.matches(text, merchant_key, tx.mcc):
             return rule.category
     for rule in builtin_rules:
         if rule.matches(text, merchant_key):
             return rule.category
+    if by_mcc := mcc_category(tx.mcc):
+        return by_mcc
     mapped = PLUGGY_MAP.get(tx.provider_category or "")
     if mapped == INVESTMENTS and _is_payment_labelled_investment(tx):
         mapped = None
@@ -423,12 +494,12 @@ def run_categorize(conn: sqlite3.Connection) -> CategorizeResult:
     builtin = load_builtin_rules()
     rows = conn.execute(
         "SELECT id, description_raw, merchant, provider_category, operation_type, "
-        "counterpart_doc_type, category, description_clean FROM transactions"
+        "counterpart_doc_type, category, description_clean, mcc FROM transactions"
     ).fetchall()
     updates: list[tuple[str, str | None, str]] = []
     counts: Counter[str] = Counter()
     for r in rows:
-        cat = categorize(TxText(r[1], r[2], r[3], r[4], r[5]), user_rules, builtin)
+        cat = categorize(TxText(r[1], r[2], r[3], r[4], r[5], r[8]), user_rules, builtin)
         clean = clean_merchant(r[1])
         counts[cat] += 1
         if (cat, clean) != (r[6], r[7]):

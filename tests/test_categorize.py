@@ -19,8 +19,9 @@ def tx(
     merchant: str | None = None,
     op: str | None = None,
     doc_type: str | None = None,
+    mcc: int | None = None,
 ) -> cat.TxText:
-    return cat.TxText(desc, merchant, provider_category, op, doc_type)
+    return cat.TxText(desc, merchant, provider_category, op, doc_type, mcc)
 
 
 BUILTIN = cat.load_builtin_rules()
@@ -233,3 +234,87 @@ def test_subcategory_name_is_normalized() -> None:
     assert cat.make_rule("banco sintetico", " Financiamento  >  Veículo ").category == (
         "Financiamento > Veículo"
     )
+
+
+# --- MCC ---
+
+
+def _mcc_blocks() -> dict[str, list[dict[str, object]]]:
+    text = resources.files("grana_mcp.rules").joinpath("mcc_br.toml").read_text("utf-8")
+    return tomllib.loads(text)
+
+
+def test_mcc_file_codes_are_unique_and_categories_in_taxonomy() -> None:
+    data = _mcc_blocks()
+    for kind in ("segment", "override"):
+        seen: set[int] = set()
+        for block in data[kind]:
+            assert block["category"] == "" or block["category"] in cat.TAXONOMY
+            for code in block["codes"]:  # type: ignore[attr-defined]
+                low, high = cat.parse_mcc_range(code)
+                span = set(range(low, high + 1))
+                assert not span & seen, (kind, code)
+                seen |= span
+    assert len(data["segment"]) == 28
+
+
+@pytest.mark.parametrize(
+    ("mcc", "expected"),
+    [
+        (5411, "Mercado"),
+        (5812, "Restaurantes"),
+        (5541, "Combustível"),
+        (4121, "Transporte"),
+        (4784, "Transporte"),
+        (3100, "Viagem"),
+        (5818, "Assinaturas"),
+        (4816, "Contas"),
+        (7997, "Saúde"),
+        (5995, "Pets"),
+    ],
+)
+def test_mcc_maps_to_category(mcc: int, expected: str) -> None:
+    assert categorize(tx("PAG*XYZ", "Services", mcc=mcc)) == expected
+
+
+def test_vague_or_unknown_mcc_falls_through() -> None:
+    assert categorize(tx("PAG*XYZ", "Pharmacy", mcc=8999)) == "Farmácia"
+    assert categorize(tx("PAG*XYZ", mcc=5999)) == "Outros"
+    assert categorize(tx("PAG*XYZ", mcc=1)) == "Outros"
+
+
+def test_mcc_comes_after_user_and_builtin_rules() -> None:
+    assert categorize(tx("IFOOD *RESTAURANTE", mcc=5812)) == "Delivery"
+    user = [cat.make_rule("pag xyz", "Lazer")]
+    assert categorize(tx("PAG XYZ", mcc=5411), user) == "Lazer"
+    assert categorize(tx("PAG XYZ", "Food and drinks", mcc=5411)) == "Mercado"
+
+
+def test_user_mcc_rule_with_subcategory() -> None:
+    rule = cat.make_rule("5811-5814", "Alimentação>Restaurante", "mcc")
+    assert (rule.pattern, rule.category) == ("5811-5814", "Alimentação > Restaurante")
+    assert categorize(tx("PAG*XYZ", mcc=5813), [rule]) == "Alimentação > Restaurante"
+    assert categorize(tx("PAG*XYZ", mcc=5815), [rule]) == "Assinaturas"
+    assert categorize(tx("5812 lanche"), [rule]) == "Outros"
+
+
+@pytest.mark.parametrize("pattern", ["", "abc", "12345", "5814-5811", "0"])
+def test_invalid_mcc_rule(pattern: str) -> None:
+    with pytest.raises(cat.RuleError):
+        cat.make_rule(pattern, "Lazer", "mcc")
+
+
+def test_mcc_label() -> None:
+    assert cat.mcc_label(5812) == "5812 · Bares e Restaurantes"
+    assert cat.mcc_label(742) == "0742 · Petshop"
+    assert cat.mcc_label(4121) == "4121"
+    assert cat.mcc_label(None) is None
+
+
+def test_user_mcc_rule_round_trip(conn: sqlite3.Connection) -> None:
+    conn.execute("UPDATE transactions SET mcc = 5462 WHERE id = 't3'")
+    cat.run_categorize(conn)
+    assert categories(conn)["t3"] == "Mercado"
+    cat.add_user_rule(conn, "5462", "Mercado > Padaria", "mcc")
+    cat.run_categorize(conn)
+    assert categories(conn)["t3"] == "Mercado > Padaria"

@@ -144,12 +144,13 @@ As transferências entre vocês são reconhecidas pelo CPF dos titulares, que o 
 
 ## Categorias
 
-Sem LLM, nesta ordem: suas regras → regras embutidas para estabelecimentos brasileiros ([categories_br.toml](src/grana_mcp/rules/categories_br.toml)) → categoria da Pluggy traduzida → "Outros". Para corrigir:
+Sem LLM, nesta ordem: suas regras → regras embutidas para estabelecimentos brasileiros ([categories_br.toml](src/grana_mcp/rules/categories_br.toml)) → código do estabelecimento (MCC) das compras no cartão, pela tabela de segmentos do Banco Central ([mcc_br.toml](src/grana_mcp/rules/mcc_br.toml)) → categoria da Pluggy traduzida → "Outros". Para corrigir:
 
 ```bash
 grana-mcp category add "padaria do bairro" Mercado   # palavras inteiras; "uber*" = prefixo
 grana-mcp category list
 grana-mcp category remove 3
+grana-mcp category add 5812 "Alimentação > Restaurante" --match-type mcc   # pelo MCC (ou faixa 5811-5814)
 ```
 
 Ou peça ao seu cliente MCP: "coloca a padaria do bairro em Mercado".

@@ -22,6 +22,9 @@ Fontes (consultadas em 15/11/2026):
 - **[OFB]** Especificação da API de cartões do Open Finance Brasil: https://github.com/OpenBanking-Brasil/openapi/blob/main/swagger-apis/credit-cards/2.3.0.yml
 - **[OFB-CC24]** A mesma API na versão 2.4.0-beta.2 (schema `CreditCardAccountsTransaction`, com `billForecastDate`): https://github.com/OpenBanking-Brasil/openapi/blob/main/swagger-apis/credit-cards/2.4.0-beta.2.yml
 - **[CHG]** Changelog da Pluggy, versões 2026.07 (`billForecastDate` e `billClosingDate` nas transações de cartão) e 2026.09 (`paymentType` e `billPostDate` em `creditCardMetadata`): https://docs.pluggy.ai/en/changelog
+- **[OFB-CC23]** A API de cartões na versão 2.3.1, a última estável (schema `CreditCardAccountsTransaction`, campo `payeeMCC`): https://github.com/OpenBanking-Brasil/openapi/blob/main/swagger-apis/credit-cards/2.3.1.yml
+- **[BCB-SEG]** Banco Central, Doc 6334 ("Elaboração e Remessa de Informações Relativas aos Cartões de Pagamento - Credenciadores", v. 2.1.1), seção 3.11, tabela SEGMENTO (vigente desde 30/09/2023): segmento de cada MCC. Lista não exaustiva. https://www.bcb.gov.br/content/estabilidadefinanceira/arranjos/Elabora%C3%A7%C3%A3o%20e%20Remessa%20de%20Informa%C3%A7%C3%B5es%20Relativas%20aos%20Cart%C3%B5es%20de%20Pagamento%20-%20Credenciadores%20-%20Doc%206334%20-%20v.%202.1.1.pdf
+- **[MCC-BAND]** Listas de MCC das bandeiras, usadas para conferir códigos que o BC não lista: Visa Merchant Data Standards Manual (https://usa.visa.com/dam/VCOM/download/merchants/visa-merchant-data-standards-manual.pdf) e Mastercard Quick Reference Booklet (https://www.mastercard.us/content/dam/public/mastercardcom/na/global-site/documents/quick-reference-booklet-merchant.pdf)
 - **[OFB-RF]** Especificação da API de renda fixa bancária do Open Finance Brasil: https://github.com/OpenBanking-Brasil/openapi/blob/main/swagger-apis/bank-fixed-incomes/1.1.0.yml
 - **[CB]** Fonte secundária, MIT: TrainedLoop/cashbook-mcp, `pluggy/normalize.py`, `classify.py` e `pluggy/client.py`.
 
@@ -123,6 +126,16 @@ Fase 3 (implementado, ver "Limpeza (dedupe)" abaixo): débito em conta com `cate
 - **Campos:** `category` (texto em **inglês**, ex.: `Groceries`, `Credit card payment`, `Same person transfer`) e `categoryId` [OAS], [CAT]. A tradução PT fica em `GET /categories` → `descriptionTranslated` [CAT], mas não é usada na Fase 1.
 - **Disponibilidade:** a doc diz que `category` "requires Pro subscription" [TX]. A [BP] encontrou categorias preenchidas em itens MeuPluggy. **NÃO VERIFICADO** na conta deste projeto.
 - `merchant` (`name`, `cnpj`, `category`) também exige Pro [TX]. Gravamos `merchant.name` quando ele vem.
+
+### MCC das compras no cartão
+
+| Interno | Pluggy | Open Finance | Observação |
+|---|---|---|---|
+| `transactions.mcc` (migração v25) | `creditCardMetadata.payeeMCC`, "merchant category code of the payee", sem marca de Pro nem de "só Open Finance" [TX] | `CreditCardAccountsTransaction.payeeMCC`, número inteiro, opcional (fora do `required`) [OFB-CC23], igual na 2.4.0-beta.2 [OFB-CC24] | Numa conexão Meu Pluggy real, veio em quase todas as compras de um cartão, como número de 4 dígitos. Contas correntes não trazem. `merchant` veio vazio. Aceitamos número ou texto; fora de 1 a 9999 vira nulo. |
+
+- **Uso:** depois das regras do usuário e das embutidas e antes da categoria da Pluggy (ver `pipeline/categorize.py`). A tabela [mcc_br.toml](../src/grana_mcp/rules/mcc_br.toml) parte dos 28 segmentos do Banco Central [BCB-SEG], dá uma categoria do grana a cada segmento e ajusta códigos cujo segmento não serve para gasto pessoal (internet está em "Eletrônicos", pedágio em "Comércio e serviços em geral"). Códigos que o BC não lista, como táxi (4121), foram conferidos nas listas das bandeiras [MCC-BAND]. Segmentos vagos ("Outros", "Serviços Financeiros") não decidem nada.
+- **Regra do usuário:** `match_type` `mcc` com um código (`5812`) ou faixa (`5811-5814`) vence tudo, como as outras regras do usuário. `find_transactions` mostra o MCC e o segmento do BC de cada compra.
+- **Por que não a ISO 18245 direto:** a norma é vendida pela ISO. As bibliotecas abertas (`iso18245` no PyPI, `greggles/mcc-codes`) só trazem descrições em inglês, sem agrupar por tipo de gasto.
 
 ## Outros campos gravados
 

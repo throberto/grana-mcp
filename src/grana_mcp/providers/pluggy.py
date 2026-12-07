@@ -142,6 +142,7 @@ class _RawCreditCardMetadata(_Raw):
     cardNumber: str | None = None
     billForecastDate: str | None = None
     billId: str | None = None
+    payeeMCC: int | str | None = None
 
 
 class _RawMerchant(_Raw):
@@ -403,6 +404,15 @@ def document_digits(doc: _RawDocument | str | None) -> str | None:
     return digits if len(digits) in (11, 14) else None
 
 
+def mcc_code(value: int | str | None) -> int | None:
+    """ISO 18245 code (1-9999); None when absent or out of range."""
+    try:
+        code = int(str(value).strip()) if value is not None else 0
+    except ValueError:
+        return None
+    return code if 0 < code <= 9999 else None
+
+
 def normalize_transaction(raw: _RawTransaction, account: Account) -> Transaction:
     cents, mismatch = signed_cents(raw.amount, raw.amountInAccountCurrency, raw.type, account.kind)
     # UNVERIFIED for the MeuPluggy connector (listed as "Direct"): whether it
@@ -429,6 +439,7 @@ def normalize_transaction(raw: _RawTransaction, account: Account) -> Transaction
         card_number=card_last4(meta.cardNumber) if meta else None,
         bill_month=bill_month(meta.billForecastDate) if meta else None,
         bill_id=(meta.billId or None) if meta else None,
+        mcc=mcc_code(meta.payeeMCC) if meta else None,
         counterpart_doc=counterpart,
         sign_mismatch=mismatch,
     )
