@@ -444,18 +444,6 @@ def card_accounts(conn: sqlite3.Connection, account: str | None = None) -> list[
     ]
 
 
-def card_purchases_by_card(conn: sqlite3.Connection, ids: Sequence[str]) -> list[sqlite3.Row]:
-    """Purchases among the transactions ``ids`` per card used (additional cards)."""
-    return conn.execute(
-        f"SELECT t.card_number, {PERSON_SQL} AS person, "  # noqa: S608 - constant SQL
-        "-SUM(t.amount_cents) AS cents, COUNT(*) AS n "
-        f"FROM {TX_FROM} WHERE t.id IN (SELECT value FROM json_each(?)) "
-        "AND t.amount_cents < 0 AND t.excluded_reason IS NULL "
-        "GROUP BY t.card_number, person ORDER BY cents DESC",
-        (json.dumps(list(ids)),),
-    ).fetchall()
-
-
 def card_bill_items(conn: sqlite3.Connection, ids: Sequence[str]) -> list[sqlite3.Row]:
     """The transactions ``ids`` with the person who used the card, oldest first."""
     return conn.execute(
@@ -477,10 +465,13 @@ def card_transactions(conn: sqlite3.Connection, account_id: str) -> list[CardTx]
             excluded_reason=r["excluded_reason"],
             bill_month=r["bill_month"],
             bill_id=r["bill_id"],
+            installment_number=r["installment_number"],
+            installment_total=r["installment_total"],
         )
         for r in conn.execute(
             "SELECT id, posted_date, amount_cents, operation_type, provider_category, "
-            "excluded_reason, bill_month, bill_id FROM transactions WHERE account_id = ?",
+            "excluded_reason, bill_month, bill_id, installment_number, installment_total "
+            "FROM transactions WHERE account_id = ?",
             (account_id,),
         )
     ]

@@ -158,3 +158,23 @@ def test_without_closed_bill_marks_keeps_the_date_estimate() -> None:
     est = estimate_open_bill([tx("p", date(2026, 11, 5), -20_00)], [PREV], TODAY)
     assert not est.by_bank and est.item_ids == ["p"]
     assert any(c.startswith("Estimativa") for c in est.caveats)
+
+
+def itx(i: str, d: date, cents: int, n: int, total: int, bill: str | None) -> CardTx:
+    return CardTx(i, d, cents, None, None, None, None, bill, n, total)
+
+
+def test_next_installments_are_expected_from_the_previous_bill() -> None:
+    txs = [
+        itx("a2", date(2026, 10, 10), -100_00, 2, 5, "b2"),
+        itx("b3", date(2026, 10, 12), -30_00, 3, 3, "b2"),  # last one
+        itx("c1", date(2026, 10, 20), -40_00, 1, 2, "b2"),
+        itx("c2", date(2026, 11, 10), -40_00, 2, 2, None),  # already sent: not twice
+        itx("old-proj", date(2026, 9, 10), -77_00, 9, 10, "b2"),  # before the cycle
+        itx("stale", date(2026, 9, 10), -55_00, 6, 10, "b1"),  # on an older bill
+    ]
+    est = estimate_open_bill(txs, [OLDER, PREV], TODAY)
+    assert [(e.source_id, e.number, e.total) for e in est.expected_installments] == [("a2", 3, 5)]
+    assert est.estimated_cents == 40_00 + 100_00
+    assert est.scheduled_by_month == {"2027-01": (100_00, 1), "2027-02": (100_00, 1)}
+    assert est.caveats[0].startswith("1 parcela(s) prevista(s)")

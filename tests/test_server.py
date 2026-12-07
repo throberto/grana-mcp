@@ -384,6 +384,34 @@ def test_card_bills_by_closed_bill_marks(conn: sqlite3.Connection) -> None:
     assert "open_bill_items" not in tools().card_bills()["cards"][0]
 
 
+def test_card_bills_expects_next_installment(conn: sqlite3.Connection) -> None:
+    conn.executescript(
+        "INSERT INTO bills (id, account_id, due_date, closing_date, total_cents, synced_at) "
+        "VALUES ('b0', 'card', '2026-10-10', '2026-10-03', 0, 'x'), "
+        "('b1', 'card', '2026-11-10', '2026-11-03', 0, 'x');"
+    )
+    inst = add_tx(conn, "2026-10-10", -100_00, "LOJA PARCELADA", account="card", profile="bia")
+    conn.execute(
+        "UPDATE transactions SET bill_id = 'b1', installment_number = 2, "
+        "installment_total = 4, card_number = '0002' WHERE id = ?",
+        (inst,),
+    )
+    add_tx(conn, "2026-11-05", -10_00, account="card", profile="bia")
+    conn.commit()
+    card = tools().card_bills(items=True)["cards"][0]
+    est = card["open_bill_estimate"]
+    assert est["estimated"]["cents"] == 110_00
+    assert est["n_expected_installments"] == 1
+    expected = [i for i in card["open_bill_items"] if i["expected"]]
+    assert [(i["installment"], i["date"], i["amount"]["cents"]) for i in expected] == [
+        ("3/4", None, -100_00)
+    ]
+    assert card["open_bill_by_card"][0]["purchases"]["cents"] == 100_00
+    assert card["scheduled_installments"] == [
+        {"month": "2027-01", "amount": {"cents": 100_00, "brl": "R$ 100,00"}, "count": 1}
+    ]
+
+
 def test_board_lists_bills_due(conn: sqlite3.Connection) -> None:
     conn.executescript(
         "INSERT INTO bills (id, account_id, due_date, closing_date, total_cents, "
