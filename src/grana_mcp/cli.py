@@ -8,8 +8,11 @@ from __future__ import annotations
 
 import logging
 import os
+import shutil
 import sqlite3
 import stat
+import subprocess
+import sys
 import webbrowser
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -831,6 +834,48 @@ def init(
         f"Para manter os dados atualizados, agende '{UVX_FORK} sync' 1x por dia "
         "(launchd no macOS, cron/systemd no Linux)."
     )
+
+
+def notify(title: str, text: str) -> bool:
+    """Local desktop notification (macOS or Linux); False when unavailable."""
+    if sys.platform == "darwin":
+        cmd = ["osascript", "-e", "on run argv", "-e",
+               "display notification (item 2 of argv) with title (item 1 of argv)",
+               "-e", "end run", title, text]  # fmt: skip
+    elif shutil.which("notify-send"):
+        cmd = ["notify-send", title, text]
+    else:
+        return False
+    return subprocess.run(cmd, check=False, capture_output=True).returncode == 0  # noqa: S603
+
+
+@app.command()
+def digest(
+    days: Annotated[int, typer.Option(help="Dias à frente (de 7 a 31).")] = 14,
+    output: Annotated[
+        Path | None, typer.Option("--output", "-o", help="Grava o Markdown neste arquivo.")
+    ] = None,
+    notify_: Annotated[
+        bool, typer.Option("--notify", help="Mostra uma notificação do sistema com o resumo.")
+    ] = False,
+) -> None:
+    """Resumo semanal: faturas, vencimentos, gasto da semana e o que saiu do padrão. Sem rede."""
+    from mcp.server.mcpserver.exceptions import ToolError
+
+    from grana_mcp.server import GranaTools
+
+    try:
+        result = GranaTools(config.db_path()).weekly_digest(days)
+    except ToolError as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(1) from None
+    if output:
+        output.expanduser().write_text(result["text"], encoding="utf-8")
+        typer.echo(f"Resumo gravado em {output}")
+    else:
+        typer.echo(result["text"], nl=False)
+    if notify_ and not notify("grana", result["summary"]):
+        typer.echo("Notificação indisponível neste sistema.", err=True)
 
 
 @app.command()

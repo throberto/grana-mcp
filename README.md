@@ -70,12 +70,57 @@ uv tool install git+https://github.com/throberto/grana-mcp@main   # atualize com
 | `portfolio` | Carteira de investimentos por tipo, instituição, emissor, perfil ou origem: valor bruto e líquido, IR e IOF provisionados, disponível para resgate, taxa contratada, vencimento e fim da carência |
 | `investment_deadlines` | O que vence ou sai da carência nos próximos N dias (padrão 60). O `board` mostra os próximos 30 dias |
 | `board` | Painel da casa: gasto do mês, orçamentos, objetivos, avisos, faturas que vencem nos próximos 10 dias (com o que falta pagar) e vencimentos de investimentos |
+| `weekly_digest` | Resumo semanal pronto: faturas e investimentos que vencem, gasto da semana, o que saiu do padrão e avisos de sincronização (veja [Resumo semanal](#resumo-semanal)) |
 | `excluded_items` | O que ficou fora do gasto e por quê |
 | `find_transactions` | Lançamentos individuais (no máximo 50, com filtro obrigatório) |
 | `status` | Conexões, contas, donos, último sync e validade da autorização |
 | `set_category_rule` | Corrige uma categoria (única ferramenta que grava, e só no banco local) |
 
 Prompt pronto: `relatorio_mensal` ("faz o relatório de outubro").
+
+## Resumo semanal
+
+O `grana-mcp digest` imprime, em Markdown, o mesmo resumo da ferramenta `weekly_digest`:
+
+- faturas de cartão que vencem nos próximos dias (com o que falta pagar) e a fatura aberta;
+- investimentos que vencem ou saem da carência;
+- gasto dos últimos 7 dias, comparado com a média semanal das 8 semanas anteriores;
+- o que saiu do padrão: categorias com gasto no mês bem acima do normal (pelo menos 50% e R$ 150 a mais que a média dos 3 meses anteriores até o mesmo dia), cobranças recorrentes novas ou com preço novo e orçamentos a partir de 80%;
+- último sync, conexões com erro e autorizações perto de expirar.
+
+```bash
+grana-mcp digest                            # próximos 14 dias (--days de 7 a 31)
+grana-mcp digest -o ~/Documents/grana-resumo.md --notify
+```
+
+O servidor não manda e-mail nem mensagem: o resumo fica na sua máquina. Escolha como ele chega:
+
+- **Notificação e arquivo:** agende o comando com `--notify` (notificação do macOS ou `notify-send` no Linux) e `-o` para guardar o texto completo.
+- **No seu cliente MCP:** crie uma tarefa agendada no cliente (por exemplo, uma tarefa semanal no Claude Desktop) com o pedido "chame weekly_digest e me mostre o resumo".
+
+No macOS, um agente do launchd que roda toda segunda às 8h30, depois do sync diário. Salve como `~/Library/LaunchAgents/com.grana-mcp.digest.plist`, troque `SEU_USUARIO` e o caminho do `grana-mcp` (veja com `which grana-mcp`) e carregue com `launchctl load ~/Library/LaunchAgents/com.grana-mcp.digest.plist`:
+
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>com.grana-mcp.digest</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/Users/SEU_USUARIO/.local/bin/grana-mcp</string>
+    <string>digest</string>
+    <string>--notify</string>
+    <string>--output</string>
+    <string>/Users/SEU_USUARIO/Documents/grana-resumo.md</string>
+  </array>
+  <key>StartCalendarInterval</key>
+  <dict><key>Weekday</key><integer>1</integer><key>Hour</key><integer>8</integer><key>Minute</key><integer>30</integer></dict>
+</dict>
+</plist>
+```
+
+No Linux, com cron: `30 8 * * 1 grana-mcp digest --notify -o ~/grana-resumo.md`. No Windows, crie uma tarefa semanal no Agendador de Tarefas que rode `grana-mcp digest -o %USERPROFILE%\grana-resumo.md`.
 
 ## Casal ou família
 

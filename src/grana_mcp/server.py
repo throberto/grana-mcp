@@ -22,7 +22,7 @@ from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 
-from grana_mcp import __version__, board, config, context, memory
+from grana_mcp import __version__, board, config, context, digest, memory
 from grana_mcp.analytics import queries
 from grana_mcp.analytics.card_bill import estimate_open_bill
 from grana_mcp.analytics.periods import (
@@ -1100,6 +1100,38 @@ class GranaTools:
             ),
         }
 
+    def weekly_digest(self, days: int = digest.DEFAULT_DAYS) -> dict[str, Any]:
+        days = max(digest.MIN_DAYS, min(int(days), digest.MAX_DAYS))
+        today = self._today()
+        with self._conn() as conn:
+            data: dict[str, Any] = {
+                "as_of": today.isoformat(),
+                "until": (today + timedelta(days=days)).isoformat(),
+                "days": days,
+                "bills_due": bills_due(conn, today, days)[:MAX_ROWS],
+                "investment_deadlines": investment_deadlines(conn, today, days)[:MAX_ROWS],
+                "week": digest.week_spending(conn, today),
+                "category_alerts": digest.category_alerts(conn, today),
+                "recurring_alerts": digest.recurring_alerts(conn, today),
+                "budget_alerts": digest.budget_alerts(conn, today),
+                "sync": digest.sync_health(conn, today),
+            }
+        data["open_bills"] = [
+            {
+                "account": c["account"],
+                "owner": c["owner"],
+                "estimated": e["estimated"],
+                "exact": e["method"] == "bill_id",
+                "closing": e["next_closing_estimate"],
+            }
+            for c in self.card_bills()["cards"]
+            if (e := c["open_bill_estimate"])["estimated"]
+        ]
+        data["text"] = digest.render(data)
+        data["note"] = UNTRUSTED_SHORT
+        data["summary"] = digest.summary(data)
+        return data
+
     def balances(self, account: str | None = None) -> dict[str, Any]:
         """Balance snapshot per account, as of the last sync."""
         with self._conn() as conn:
@@ -1664,6 +1696,18 @@ def build_server(
     )
     def investment_deadlines(days: int = 60) -> dict[str, Any]:
         return tools.investment_deadlines(days)
+
+    @server.tool(
+        annotations=_RO,
+        description="Resumo semanal pronto, em Markdown no campo 'text': faturas de cartão "
+        "que vencem nos próximos 'days' dias (padrão 14, de 7 a 31) e a fatura aberta, "
+        "investimentos que vencem ou saem da carência, gasto dos últimos 7 dias, categorias "
+        "acima do normal no mês, cobranças recorrentes novas ou com preço novo, orçamentos "
+        "a partir de 80% e avisos de sincronização e autorização. Use quando pedirem o "
+        "resumo da semana ou numa tarefa agendada. " + UNTRUSTED_SHORT,
+    )
+    def weekly_digest(days: int = digest.DEFAULT_DAYS) -> dict[str, Any]:
+        return tools.weekly_digest(days)
 
     @server.tool(
         annotations=_RO,
