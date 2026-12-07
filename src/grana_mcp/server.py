@@ -317,6 +317,7 @@ class GranaTools:
                 {
                     "id": r["id"],
                     "account": queries.account_label(r["name"], r["number_masked"]),
+                    "institution": sanitize_text(r["institution"], 40) or None,
                     "kind": r["kind"],
                     "owner": sanitize_text(r["owner"]),
                     "owner_source": "person" if r["owner_person_id"] else "profile",
@@ -325,7 +326,8 @@ class GranaTools:
                     "last_date": r["last_date"],
                 }
                 for r in conn.execute(
-                    "SELECT a.id, a.name, a.number_masked, a.kind, a.owner_person_id, "
+                    "SELECT a.id, a.name, a.number_masked, a.institution, a.kind, "
+                    "a.owner_person_id, "
                     "COALESCE(pe.display_name, pr.display_name, i.profile_id) AS owner, "
                     "(SELECT COUNT(*) FROM transactions t WHERE t.account_id = a.id) AS n, "
                     "(SELECT MIN(posted_date) FROM transactions t WHERE t.account_id = a.id) "

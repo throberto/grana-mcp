@@ -113,6 +113,7 @@ def test_status(conn: sqlite3.Connection) -> None:
         "Conta Sintetica ****0001",
         "Cartao Sintetico ****0002",
     }
+    assert {a["institution"] for a in out["accounts"]} == {None}
     assert isinstance(out["summary"], str) and "\n" not in out["summary"]
 
 
