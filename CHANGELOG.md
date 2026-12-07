@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.4.0](https://github.com/throberto/grana-mcp/compare/v0.3.0...v0.4.0) (2026-12-07)
+
+
+### Novidades
+
+* **categorias:** categoriza compras no cartão pelo MCC ([#38](https://github.com/throberto/grana-mcp/issues/38)) ([e58d3b3](https://github.com/throberto/grana-mcp/commit/e58d3b3f9b1ca32fe8401ac80848baa4904ee61f)), closes [#19](https://github.com/throberto/grana-mcp/issues/19)
+* **server:** resumo semanal com vencimentos, faturas e gastos fora do padrão ([#37](https://github.com/throberto/grana-mcp/issues/37)) ([ea767f3](https://github.com/throberto/grana-mcp/commit/ea767f387793e5d0da52918dace6d44f9ce87a24)), closes [#31](https://github.com/throberto/grana-mcp/issues/31)
+
+
+### Correções
+
+* **contas:** separa XP Investimentos do Banco XP ([#35](https://github.com/throberto/grana-mcp/issues/35)) ([bca431f](https://github.com/throberto/grana-mcp/commit/bca431f0bdea9d1e7a51da22dc5b3c018347b485))
+
 ## [0.3.0](https://github.com/throberto/grana-mcp/compare/v0.2.0...v0.3.0) (2026-12-07)
 
 
