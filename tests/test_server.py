@@ -117,6 +117,38 @@ def test_status(conn: sqlite3.Connection) -> None:
     assert isinstance(out["summary"], str) and "\n" not in out["summary"]
 
 
+def test_status_shows_shared_data(conn: sqlite3.Connection) -> None:
+    conn.executescript(
+        "UPDATE items SET resources_collected_at = '2026-01-10T12:00:00+00:00';"
+        "INSERT INTO item_resources (item_id, type, status, n) VALUES "
+        "('item-a', 'TREASURE_TITLE', 'UNAVAILABLE', 11),"
+        "('item-a', 'TREASURE_TITLE', 'AVAILABLE', 7),"
+        "('item-a', 'ACCOUNT', 'AVAILABLE', 1),"
+        "('item-a', 'LOAN', 'AVAILABLE', 1),"
+        "('item-a', 'CREDIT_CARD_ACCOUNT', 'PENDING_AUTHORISATION', 1);"
+    )
+    conn.commit()
+    out = tools().status()
+    item_a = next(i for i in out["items"] if i["id"] == "item-a")
+    assert [(d["product"], d["status"], d["count"]) for d in item_a["shared_data"]] == [
+        ("Conta", "disponível", 1),
+        ("Cartão de crédito", "aguardando autorização", 1),
+        ("Empréstimo", "disponível", 1),
+        ("Tesouro Direto", "disponível", 7),
+        ("Tesouro Direto", "indisponível", 11),
+    ]
+    assert item_a["shared_data_summary"] == (
+        "Conta (1), Cartão de crédito (1 aguardando autorização), "
+        "Empréstimo (1) [o grana não lê], Tesouro Direto (7 disponíveis, 11 indisponíveis)"
+    )
+    loan = next(d for d in item_a["shared_data"] if d["type"] == "LOAN")
+    assert loan["read_by_grana"] is False
+    assert any("Cartão de crédito aguardando autorização" in w for w in out["warnings"])
+    item_b = next(i for i in out["items"] if i["id"] == "item-b")
+    assert item_b["shared_data"] == []
+    assert "não declarou" in item_b["shared_data_summary"]
+
+
 def test_missing_db_is_a_tool_error() -> None:
     with pytest.raises(ToolError, match="sync"):
         tools().status()

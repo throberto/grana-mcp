@@ -45,6 +45,7 @@ from grana_mcp.providers.base import (
     BillPayment,
     Investment,
     Item,
+    Resource,
     Transaction,
 )
 
@@ -61,6 +62,9 @@ TRANSACTIONS_PATH = "/v2/transactions"
 INVESTMENTS_PATH = "/v2/investments"  # cursor pagination; never embeds transactions
 MAX_INVESTMENT_PAGES = 50
 BILLS_PAGE_SIZE = 500  # documented maximum (OpenAPI, GET /bills)
+RESOURCES_PATH = "/items/{}/resources"
+RESOURCES_PAGE_SIZE = 500
+MAX_RESOURCE_PAGES = 20
 MAX_BILL_PAGES = 20
 
 
@@ -96,6 +100,12 @@ class _RawItem(_Raw):
     connector: _RawConnector | None = None
     consentExpiresAt: datetime | None = None
     lastUpdatedAt: datetime | None = None
+    resourcesCollectedAt: datetime | None = None
+
+
+class _RawResource(_Raw):
+    type: str
+    status: str
 
 
 class _RawBankData(_Raw):
@@ -577,6 +587,7 @@ class PluggyClient:
             status=raw.status,
             consent_expires_at=raw.consentExpiresAt,
             last_updated_at=raw.lastUpdatedAt,
+            resources_collected_at=raw.resourcesCollectedAt,
         )
 
     def list_items(self, item_ids: list[str]) -> list[Item]:
@@ -711,6 +722,30 @@ class PluggyClient:
                 raise PluggyError("Pluggy repeated a pagination cursor; stopping")
             seen.add(url)
         log.info("item %s: %d investments", item_id, len(out))
+        return out
+
+    def list_resources(self, item_id: str) -> list[Resource]:
+        """Products the institution declared for the consent (``GET /items/{id}/resources``).
+
+        Empty for connectors without Open Finance resources.
+        """
+        out: list[Resource] = []
+        page = 1
+        while True:
+            body = self._get(
+                RESOURCES_PATH.format(item_id),
+                params={"pageSize": str(RESOURCES_PAGE_SIZE), "page": str(page)},
+            )
+            if not isinstance(body, dict):
+                raise PluggyError("unexpected /items/{id}/resources response shape")
+            for r in body.get("results") or []:
+                raw = _RawResource.model_validate(r)
+                out.append(Resource(type=raw.type, status=raw.status))
+            total_pages = int(body.get("totalPages") or 1)
+            if page >= total_pages or page >= MAX_RESOURCE_PAGES:
+                break
+            page += 1
+        log.info("item %s: %d resources", item_id, len(out))
         return out
 
     def _next_url(self, nxt: str, path: str = TRANSACTIONS_PATH) -> str:

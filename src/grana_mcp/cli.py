@@ -24,6 +24,7 @@ import keyring.errors
 import typer
 
 from grana_mcp import config
+from grana_mcp.analytics import consent
 from grana_mcp.config import Credentials, CredentialsNotFoundError, Profile
 from grana_mcp.money import format_brl
 from grana_mcp.pipeline.categorize import (
@@ -493,6 +494,7 @@ def status() -> None:
     items_by_profile: dict[str, list[sqlite3.Row]] = {}
     for row in store.items():
         items_by_profile.setdefault(row["profile_id"], []).append(row)
+    shared = consent.by_item(store.conn)
 
     for p in profiles:
         typer.echo(f"Perfil {p.id} ({p.display_name})")
@@ -516,6 +518,14 @@ def status() -> None:
                 f"  item {item_id}: {item_row['connector_name'] or '?'} "
                 f"[{item_row['status'] or '?'}] "
                 f"último sync {item_row['last_synced_at'] or '-'}; {text}"
+            )
+            item_shared = shared.get(item_id, [])
+            typer.echo(
+                "    dados liberados: "
+                + (
+                    consent.describe(item_shared)
+                    or consent.empty_note(item_row["resources_collected_at"])
+                )
             )
 
     people = db.People(store.conn, store.salt)

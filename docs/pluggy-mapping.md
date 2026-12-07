@@ -26,6 +26,8 @@ Fontes (consultadas em 15/11/2026):
 - **[BCB-SEG]** Banco Central, Doc 6334 ("Elaboração e Remessa de Informações Relativas aos Cartões de Pagamento - Credenciadores", v. 2.1.1), seção 3.11, tabela SEGMENTO (vigente desde 30/09/2023): segmento de cada MCC. Lista não exaustiva. https://www.bcb.gov.br/content/estabilidadefinanceira/arranjos/Elabora%C3%A7%C3%A3o%20e%20Remessa%20de%20Informa%C3%A7%C3%B5es%20Relativas%20aos%20Cart%C3%B5es%20de%20Pagamento%20-%20Credenciadores%20-%20Doc%206334%20-%20v.%202.1.1.pdf
 - **[MCC-BAND]** Listas de MCC das bandeiras, usadas para conferir códigos que o BC não lista: Visa Merchant Data Standards Manual (https://usa.visa.com/dam/VCOM/download/merchants/visa-merchant-data-standards-manual.pdf) e Mastercard Quick Reference Booklet (https://www.mastercard.us/content/dam/public/mastercardcom/na/global-site/documents/quick-reference-booklet-merchant.pdf)
 - **[OFB-RF]** Especificação da API de renda fixa bancária do Open Finance Brasil: https://github.com/OpenBanking-Brasil/openapi/blob/main/swagger-apis/bank-fixed-incomes/1.1.0.yml
+- **[RES]** Item resources: https://docs.pluggy.ai/en/reference/items/items-resources (versão 2026.09 da API).
+- **[OFB-RES]** Especificação da API Resources do Open Finance Brasil (enums `type` e `status`): https://github.com/OpenBanking-Brasil/openapi/blob/main/swagger-apis/resources/3.0.0.yml
 - **[CB]** Fonte secundária, MIT: TrainedLoop/cashbook-mcp, `pluggy/normalize.py`, `classify.py` e `pluggy/client.py`.
 
 ## Endpoints usados (somente leitura)
@@ -33,7 +35,8 @@ Fontes (consultadas em 15/11/2026):
 | Chamada | Uso | Fonte |
 |---|---|---|
 | `POST /auth` `{clientId, clientSecret}` → `{apiKey}` | API key válida por 2 h, enviada no header `X-API-KEY`. `401 CLIENT_KEYS_UNAUTHORIZED` indica credenciais erradas. | [AUTH] |
-| `GET /items/{id}` | `connector.name`, `status`, `consentExpiresAt`, `lastUpdatedAt` | [OAS] `Item`, [MP] |
+| `GET /items/{id}` | `connector.name`, `status`, `consentExpiresAt`, `lastUpdatedAt`, `resourcesCollectedAt` | [OAS] `Item`, [MP], [RES] |
+| `GET /items/{id}/resources?pageSize=500&page=N` | Produtos que a instituição declarou no consentimento (`type`, `status`). Paginação por página. Conectores sem Open Finance devolvem página vazia. Cada sync substitui a contagem do item; erro diferente de 401/403/429/5xx só gera aviso. | [RES], [OFB-RES] |
 | `GET /accounts?itemId=` | Contas do item. A resposta tem `{page, total, totalPages, results}` e o endpoint não documenta parâmetro de página. | [OAS] |
 | `GET /v2/transactions?accountId=&dateFrom=` | Transações. Paginação por cursor, até 500 por página. | [BC], [TX] |
 | `GET /bills?accountId=&pageSize=500&page=N` | Faturas **fechadas** do cartão. Paginação por página (`page`, `totalPages`); `pageSize` máximo 500. Só chamado para contas `credit_card`. | [OAS], [BILL] |
@@ -143,6 +146,8 @@ Fase 3 (implementado, ver "Limpeza (dedupe)" abaixo): débito em conta com `cate
 |---|---|---|
 | `items.consent_expires_at` | `Item.consentExpiresAt`. A autorização Meu Pluggy dura 1 ano. Quando expira, as leituras voltam vazias e o `status` do item pode continuar `UPDATED`. | [MP], [OAS] |
 | `items.status` | `Item.status` | [OAS] |
+| `items.resources_collected_at` (migração v26) | `Item.resourcesCollectedAt`. Lista vazia com essa data preenchida = a instituição não declarou nada; com `null` = a lista nunca foi obtida. | [RES] |
+| `item_resources` (migração v26) | `results[].type` e `results[].status`, contados por item. O `resourceId` não é gravado: na Open Finance ele é o `accountId`/`investmentId` da instituição [OFB-RES], e numa conexão Meu Pluggy real não bateu com nenhum id ou campo de `/accounts` e `/v2/investments`. | [RES], [OFB-RES] |
 | `accounts.kind` | `subtype` `CHECKING_ACCOUNT`→`checking`, `CREDIT_CARD`→`credit_card`, `SAVINGS_ACCOUNT`→`other` | [OAS] `Account` |
 | `accounts.number_masked` | Últimos 4 caracteres de `number`. No cartão, `number` já vem só com os 4 finais. | [OAS] |
 | `transactions.description_raw` | `descriptionRaw` se não for nulo; senão `description` | [OAS] |

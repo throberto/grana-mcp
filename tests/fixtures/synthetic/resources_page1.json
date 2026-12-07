@@ -1,0 +1,10 @@
+{
+  "page": 1,
+  "total": 4,
+  "totalPages": 2,
+  "results": [
+    {"resourceId": "33333333-3333-4333-8333-000000000001", "type": "ACCOUNT", "status": "AVAILABLE"},
+    {"resourceId": "33333333-3333-4333-8333-000000000002", "type": "CREDIT_CARD_ACCOUNT", "status": "PENDING_AUTHORISATION"},
+    {"resourceId": "33333333-3333-4333-8333-000000000003", "type": "TREASURE_TITLE", "status": "UNAVAILABLE"}
+  ]
+}

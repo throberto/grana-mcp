@@ -23,7 +23,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 
 from grana_mcp import __version__, board, config, context, digest, memory
-from grana_mcp.analytics import queries
+from grana_mcp.analytics import consent, queries
 from grana_mcp.analytics.card_bill import estimate_open_bill
 from grana_mcp.analytics.periods import (
     Period,
@@ -268,12 +268,39 @@ class GranaTools:
 
     # --- status ---
 
+    @staticmethod
+    def _shared_data(
+        item: sqlite3.Row, rows: list[consent.ResourceCount], warnings: list[str]
+    ) -> dict[str, Any]:
+        connector = sanitize_text(item["connector_name"]) or item["id"]
+        for c in rows:
+            if c.status in consent.NEEDS_ACTION:
+                warnings.append(
+                    f"{connector} (item {item['id']}): {c.count} {c.product} "
+                    f"{c.status_label}: {consent.NEEDS_ACTION[c.status]}."
+                )
+        return {
+            "shared_data": [
+                {
+                    "product": c.product,
+                    "type": c.type,
+                    "status": c.status_label,
+                    "count": c.count,
+                    "read_by_grana": c.type in consent.READ_BY_GRANA,
+                }
+                for c in rows
+            ],
+            "shared_data_summary": consent.describe(rows)
+            or consent.empty_note(item["resources_collected_at"]),
+        }
+
     def status(self) -> dict[str, Any]:
         now = datetime.now(UTC)
         with self._conn() as conn:
             version = db.schema_version(conn)
             items = []
             warnings = []
+            shared = consent.by_item(conn)
             for r in conn.execute(
                 "SELECT i.*, p.display_name FROM items i LEFT JOIN profiles p "
                 "ON p.id = i.profile_id ORDER BY i.profile_id, i.id"
@@ -298,6 +325,7 @@ class GranaTools:
                         "last_synced_at": r["last_synced_at"],
                         "consent_expires_at": r["consent_expires_at"],
                         "consent_days_left": days,
+                        **self._shared_data(r, shared.get(r["id"], []), warnings),
                     }
                 )
             runs = [
@@ -367,7 +395,7 @@ class GranaTools:
             summary += f" {len(people)} pessoa(s)"
             summary += f", {unowned} conta(s) sem dono." if unowned else "."
         if warnings:
-            summary += f" {len(warnings)} aviso(s) de autorização."
+            summary += f" {len(warnings)} aviso(s)."
         return {
             "schema_version": version,
             "items": items[:MAX_ROWS],
@@ -1471,7 +1499,10 @@ def build_server(
     @server.tool(
         annotations=_RO,
         description="Conexões, pessoas, contas (com dono), último sync e expiração da "
-        "autorização (avisa quando faltam 30 dias ou menos). Não sincroniza nada.",
+        "autorização (avisa quando faltam 30 dias ou menos). Em cada conexão, shared_data "
+        "lista o que a instituição liberou no consentimento (contas, cartões, investimentos, "
+        "empréstimos), com status e se o grana lê: use para responder 'por que tal cartão "
+        "ou investimento não aparece?'. Não sincroniza nada.",
     )
     def status() -> dict[str, Any]:
         return tools.status()

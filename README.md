@@ -73,7 +73,7 @@ uv tool install git+https://github.com/throberto/grana-mcp@main   # atualize com
 | `weekly_digest` | Resumo semanal pronto: faturas e investimentos que vencem, gasto da semana, o que saiu do padrão e avisos de sincronização (veja [Resumo semanal](#resumo-semanal)) |
 | `excluded_items` | O que ficou fora do gasto e por quê |
 | `find_transactions` | Lançamentos individuais (no máximo 50, com filtro obrigatório) |
-| `status` | Conexões, contas, donos, último sync e validade da autorização |
+| `status` | Conexões, contas, donos, último sync, validade da autorização e o que cada banco liberou no consentimento |
 | `set_category_rule` | Corrige uma categoria (única ferramenta que grava, e só no banco local) |
 
 Prompt pronto: `relatorio_mensal` ("faz o relatório de outubro").

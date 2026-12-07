@@ -114,6 +114,16 @@ def test_status_warns_when_consent_is_near(fake: FakePluggy) -> None:
     assert "(10 dias)" in out
 
 
+def test_status_shows_shared_data(fake: FakePluggy) -> None:
+    _add_profile()
+    runner.invoke(cli.app, ["sync"])
+    out = runner.invoke(cli.app, ["status"]).output
+    assert (
+        "dados liberados: Conta (1), Cartão de crédito (1 aguardando autorização), "
+        "Empréstimo (1) [o grana não lê], Tesouro Direto (1 indisponível)"
+    ) in out
+
+
 @pytest.mark.parametrize(
     ("days", "warn", "snippet"),
     [

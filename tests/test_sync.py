@@ -212,6 +212,47 @@ def test_sync_investments_kept_when_consent_lapsed(store: db.Store) -> None:
     assert _count(store, "investments") == 3
 
 
+def test_sync_stores_resource_counts(store: db.Store) -> None:
+    fake = FakePluggy()
+    with fake.client() as c:
+        r = sync_profile(store, c, PROFILE, today=TODAY)
+    assert r.resources == 4
+    rows = store.conn.execute(
+        "SELECT item_id, type, status, n FROM item_resources ORDER BY type"
+    ).fetchall()
+    assert [tuple(x) for x in rows] == [
+        (ITEM_ID, "ACCOUNT", "AVAILABLE", 1),
+        (ITEM_ID, "CREDIT_CARD_ACCOUNT", "PENDING_AUTHORISATION", 1),
+        (ITEM_ID, "LOAN", "AVAILABLE", 1),
+        (ITEM_ID, "TREASURE_TITLE", "UNAVAILABLE", 1),
+    ]
+    collected = store.conn.execute("SELECT resources_collected_at FROM items").fetchone()[0]
+    assert collected.startswith("2026-01-10")
+    fake.resources = [load("resources_page2.json") | {"totalPages": 1}]
+    with fake.client() as c:
+        sync_profile(store, c, PROFILE, today=TODAY)
+    assert _count(store, "item_resources") == 1
+
+
+def test_sync_resources_optional(store: db.Store) -> None:
+    fake = FakePluggy(resources_status=404)
+    with fake.client() as c:
+        r = sync_profile(store, c, PROFILE, today=TODAY)
+    assert r.resources == 0 and any("resources unavailable" in w for w in r.warnings)
+    assert r.new == 8
+
+
+def test_sync_resources_kept_when_consent_lapsed(store: db.Store) -> None:
+    fake = FakePluggy()
+    with fake.client() as c:
+        sync_profile(store, c, PROFILE, today=TODAY)
+    fake.item = {**fake.item, "consentExpiresAt": "2020-01-01T00:00:00.000Z"}
+    fake.resources = []
+    with fake.client() as c:
+        sync_profile(store, c, PROFILE, today=TODAY)
+    assert _count(store, "item_resources") == 4
+
+
 def test_sync_stores_account_balances(store: db.Store) -> None:
     fake = FakePluggy()
     with fake.client() as c:
