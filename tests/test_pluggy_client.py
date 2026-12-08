@@ -155,6 +155,7 @@ def test_only_get_and_post_auth_go_over_the_wire() -> None:
             list(c.list_transactions(account, FROM))
         c.list_investments(ITEM_ID)
         c.list_resources(ITEM_ID)
+        c.list_loans(ITEM_ID)
     for method, path in fake.paths():
         assert method == "GET" or (method, path) == ("POST", "/auth"), (method, path)
 
@@ -171,6 +172,7 @@ def test_client_exposes_no_write_methods() -> None:
         "list_bills",
         "list_investments",
         "list_resources",
+        "list_loans",
         "get_identity_document",
     }
 
@@ -183,6 +185,7 @@ ALLOWED_PATH_PREFIXES = (
     "/v2/investments",
     "/bills",
     "/identity",
+    "/loans",
 )
 
 
@@ -298,3 +301,49 @@ def test_card_last4() -> None:
     assert card_last4("****9876") == "9876"
     assert card_last4("12") is None
     assert card_last4(None) is None
+
+
+# --- loans ---
+
+
+def test_loans_are_normalized() -> None:
+    fake = FakePluggy()
+    with fake.client() as c:
+        loans = {loan.kind: loan for loan in c.list_loans(ITEM_ID)}
+    overdraft, financing = loans["LOAN"], loans["FINANCING"]
+    assert overdraft.type == "CHEQUE_ESPECIAL" and overdraft.outstanding_cents == 0
+    assert overdraft.cet == 1.5 and overdraft.remaining_unit == "DAY"
+    assert overdraft.payments == ()
+    assert financing.outstanding_cents == 36210_55 and financing.contract_cents == 48000_00
+    assert financing.cet == pytest.approx(0.2245)
+    assert (financing.installments_total, financing.installments_paid, financing.remaining) == (
+        48,
+        17,
+        31,
+    )
+    assert financing.due_date == date(2029, 6, 15)
+    assert financing.as_of == date(2026, 11, 14)
+    assert financing.warranties == ("ALIENACAO_FIDUCIARIA",)
+    rate = financing.interest_rates[0]
+    assert (rate.indexer_subtype, rate.post_fixed, rate.periodicity) == ("CDI", 0.035, "YEARLY")
+    dates = [p.paid_date for p in financing.payments]
+    assert dates == sorted(dates) and dates[-1] == date(2026, 11, 16)
+    assert [p.over_parcel for p in financing.payments].count(True) == 1
+    assert "SINTETICO-0002" not in repr(financing)
+    req = next(r for r in fake.requests if r.url.path == "/loans")
+    assert req.method == "GET" and req.url.params["itemId"] == ITEM_ID
+
+
+def test_loans_follow_pages_and_stop_on_repeats() -> None:
+    page = load("loans_page1.json")
+    fake = FakePluggy(loans=[page | {"totalPages": 2}, page | {"totalPages": 2}])
+    with fake.client() as c:
+        assert len(c.list_loans(ITEM_ID)) == 2
+    calls = [r for r in fake.requests if r.url.path == "/loans"]
+    assert len(calls) == 2 and calls[1].url.params["page"] == "2"
+
+
+def test_loans_error_is_raised() -> None:
+    fake = FakePluggy(loans_status=500)
+    with fake.client() as c, pytest.raises(PluggyError):
+        c.list_loans(ITEM_ID)

@@ -139,10 +139,10 @@ def test_status_shows_shared_data(conn: sqlite3.Connection) -> None:
     ]
     assert item_a["shared_data_summary"] == (
         "Conta (1), Cartão de crédito (1 aguardando autorização), "
-        "Empréstimo (1) [o grana não lê], Tesouro Direto (7 disponíveis, 11 indisponíveis)"
+        "Empréstimo (1), Tesouro Direto (7 disponíveis, 11 indisponíveis)"
     )
     loan = next(d for d in item_a["shared_data"] if d["type"] == "LOAN")
-    assert loan["read_by_grana"] is False
+    assert loan["read_by_grana"] is True
     assert any("Cartão de crédito aguardando autorização" in w for w in out["warnings"])
     item_b = next(i for i in out["items"] if i["id"] == "item-b")
     assert item_b["shared_data"] == []
@@ -511,6 +511,7 @@ def test_mcp_registration(conn: sqlite3.Connection) -> None:
         "investment_deadlines",
         "balances",
         "weekly_digest",
+        "loans",
     }
     assert not any("sync" in n for n in names)
     for t in listed:
@@ -521,7 +522,7 @@ def test_mcp_registration(conn: sqlite3.Connection) -> None:
         assert t.annotations.read_only_hint is (t.name not in writers)
     for name in ("spending_summary", "top_merchants", "find_transactions", "excluded_items",
                  "overview", "explain_category", "household_context", "portfolio",
-                 "investment_deadlines", "balances", "weekly_digest"):  # fmt: skip
+                 "investment_deadlines", "balances", "weekly_digest", "loans"):  # fmt: skip
         desc = next(t.description for t in listed if t.name == name) or ""
         assert "NÃO confiáveis" in desc
 
@@ -924,6 +925,66 @@ def test_balances(conn: sqlite3.Connection) -> None:
     assert tools().balances("bia")["cards"]  # by owner
     none = tools().balances("santander")
     assert none["accounts"] == [] and "Nenhuma conta" in none["summary"]
+
+
+# --- loans ---
+
+
+def test_loans(conn: sqlite3.Connection) -> None:
+    empty = tools().loans()
+    assert empty["contracts"] == [] and "Nenhum empréstimo" in empty["summary"]
+    rates = json.dumps(
+        [{"tax_type": "NOMINAL", "periodicity": "YEARLY", "calculation": "30/360",
+          "indexer": "POS_FIXADO", "indexer_subtype": "TR_TBF", "pre_fixed": 0.0,
+          "post_fixed": 0.095}]
+    )  # fmt: skip
+    overdraft = json.dumps(
+        [{"tax_type": "EFFECTIVE", "periodicity": "MONTHLY", "calculation": "21/252",
+          "indexer": "PRE_FIXADO", "indexer_subtype": "PRE_FIXADO", "pre_fixed": 0.079,
+          "post_fixed": 0.0}]
+    )  # fmt: skip
+    conn.execute("UPDATE accounts SET institution = 'Banco Sintetico' WHERE id = 'chk'")
+    conn.execute(
+        "INSERT INTO loans (id, profile_id, item_id, kind, type, product_name, currency, "
+        "contract_cents, outstanding_cents, cet, amortization, installments_total, "
+        "installments_paid, installments_due, installments_past_due, remaining, remaining_unit, "
+        "due_date, warranties, interest_rates, synced_at) VALUES "
+        "('fin', 'ana', 'item-a', 'FINANCING', 'FINANCIAMENTO_HABITACIONAL_SFH', 'Casa Sintetica', "
+        "'BRL', 300000_00, 250000_00, 0.1034, 'SAC', 360, 15, 345, 0, 345, 'MONTH', "
+        "'2055-01-15', '[\"ALIENACAO_FIDUCIARIA\"]', ?, 'x'),"
+        "('chq', 'ana', 'item-a', 'LOAN', 'CHEQUE_ESPECIAL', 'Limite Sintetico', 'BRL', "
+        "1000_00, 0, 1.5, 'WITHOUT_AMORTIZATION_SYSTEM', 730, 0, 0, 0, 57, 'DAY', "
+        "'2027-01-10', '[]', ?, 'x')",
+        (rates, overdraft),
+    )
+    conn.executemany(
+        "INSERT INTO loan_payments VALUES ('fin', ?, ?, ?, ?)",
+        [(0, "2025-10-15", 3000_00, 0), (1, "2026-09-15", 2950_00, 0),
+         (2, "2026-10-01", 10000_00, 1), (3, "2026-10-15", 2940_00, 0),
+         (4, "2026-11-16", 2930_00, 0)],
+    )  # fmt: skip
+    conn.commit()
+    out = tools().loans()
+    fin, chq = out["contracts"]
+    assert out["total_outstanding"]["cents"] == 250000_00
+    assert fin["type"] == "Financiamento habitacional (SFH)"
+    assert fin["institution"] == "Banco Sintetico" and fin["profile"] == "Ana"
+    assert fin["cet_annual"] == "10,34%"
+    assert fin["interest_rates"] == ["TR + 9,50% a.a. (nominal)"]
+    assert fin["amortization"].startswith("SAC")
+    assert fin["installments"] == {
+        "total": 360, "paid": 15, "remaining": 345, "past_due": 0, "unit": "mês(es)"
+    }  # fmt: skip
+    assert fin["last_payment"] == {"date": "2026-11-16", "amount": {"cents": 2930_00,
+                                   "brl": "R$ 2.930,00"}}  # fmt: skip
+    assert fin["recent_installment"]["cents"] == 2940_00
+    assert fin["paid_last_12_months"]["cents"] == 2950_00 + 10000_00 + 2940_00 + 2930_00
+    assert fin["extra_payments"] == 1
+    assert chq["type"] == "Cheque especial" and "installments" not in chq
+    assert chq["interest_rates"] == ["7,90% a.m. (efetiva)"]
+    assert chq["cet_annual"] == "150,00%"
+    assert "R$ 250.000,00" in out["summary"] and "faltam 345 mês(es)" in out["summary"]
+    assert "Cheque especial" not in out["summary"]
 
 
 # --- additional cards ---

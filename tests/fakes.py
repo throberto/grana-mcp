@@ -6,7 +6,7 @@ Response shapes follow the documented API (OpenAPI at docs.pluggy.ai):
 ``GET /bills?accountId=`` with ``page``/``totalPages``, ``GET /v2/investments?itemId=``
 with ``next`` cursor query strings, ``GET /identity?itemId=``
 (404 ``IDENTITY_NOT_FOUND`` unless ``identity`` is set), ``GET /items/{id}/resources``
-with ``page``/``totalPages``.
+with ``page``/``totalPages``, ``GET /loans?itemId=`` with ``page``/``totalPages``.
 """
 
 from __future__ import annotations
@@ -66,6 +66,8 @@ class FakePluggy:
         default_factory=lambda: [load("resources_page1.json"), load("resources_page2.json")]
     )
     resources_status: int = 200
+    loans: list[dict[str, Any]] = field(default_factory=lambda: [load("loans_page1.json")])
+    loans_status: int = 200
     # GET /identity body (None -> documented 404 IDENTITY_NOT_FOUND)
     identity: dict[str, Any] | None = None
     identity_status: int = 200
@@ -164,6 +166,21 @@ class FakePluggy:
             return httpx.Response(
                 200,
                 content=json.dumps(pages[index]).encode(),
+                headers={"content-type": "application/json"},
+            )
+        if path == "/loans":
+            if self.loans_status != 200:
+                return httpx.Response(
+                    self.loans_status, json={"code": self.loans_status, "message": "x"}
+                )
+            index = int(request.url.params.get("page", "1")) - 1
+            if request.url.params.get("itemId") != self.item["id"] or index >= len(self.loans):
+                return httpx.Response(
+                    200, json={"page": index + 1, "total": 0, "totalPages": 1, "results": []}
+                )
+            return httpx.Response(
+                200,
+                content=json.dumps(self.loans[index]).encode(),
                 headers={"content-type": "application/json"},
             )
         if path == "/v2/investments":

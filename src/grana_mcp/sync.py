@@ -35,6 +35,7 @@ class SyncResult:
     identities_learned: int = 0
     investments: int = 0
     resources: int = 0
+    loans: int = 0
     dedupe: DedupeResult | None = None
     warnings: list[str] = field(default_factory=list)
 
@@ -93,6 +94,27 @@ def _sync_resources(
     if lapsed and not found:
         return
     result.resources += store.replace_item_resources(item_id, found)
+
+
+def _sync_loans(
+    store: Store,
+    provider: Provider,
+    profile: Profile,
+    item_id: str,
+    lapsed: bool,
+    result: SyncResult,
+) -> None:
+    """Credit contracts, optional like investments."""
+    try:
+        loans = provider.list_loans(item_id)
+    except PluggyError as exc:
+        if exc.status in (401, 403, 429) or exc.status is None or exc.status >= 500:
+            raise
+        result.warnings.append(f"item {item_id}: loans unavailable ({exc.status})")
+        return
+    if lapsed and not loans:
+        return
+    result.loans += store.replace_loans(profile.id, item_id, loans)
 
 
 def _learn_identity(
@@ -206,6 +228,7 @@ def sync_profile(
                     _sync_bills(store, provider, account, result)
             _sync_investments(store, provider, profile, item_id, consent_lapsed, result)
             _sync_resources(store, provider, item_id, consent_lapsed, result)
+            _sync_loans(store, provider, profile, item_id, consent_lapsed, result)
             if identity:
                 _learn_identity(store, provider, profile, item_id, result)
             store.mark_item_synced(item_id)

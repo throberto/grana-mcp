@@ -28,6 +28,8 @@ Fontes (consultadas em 15/11/2026):
 - **[OFB-RF]** Especificação da API de renda fixa bancária do Open Finance Brasil: https://github.com/OpenBanking-Brasil/openapi/blob/main/swagger-apis/bank-fixed-incomes/1.1.0.yml
 - **[RES]** Item resources: https://docs.pluggy.ai/en/reference/items/items-resources (versão 2026.09 da API).
 - **[OFB-RES]** Especificação da API Resources do Open Finance Brasil (enums `type` e `status`): https://github.com/OpenBanking-Brasil/openapi/blob/main/swagger-apis/resources/3.0.0.yml
+- **[LOAN]** Loans: https://docs.pluggy.ai/en/docs/products/loans e https://docs.pluggy.ai/en/reference/loan/loans-list (schema `Loan`, consultados em 08/12/2026).
+- **[OFB-LOAN]** Especificações das APIs de empréstimos e financiamentos do Open Finance Brasil: https://github.com/OpenBanking-Brasil/openapi/blob/main/swagger-apis/loans/2.5.0.yml (schemas `LoansContract`, `LoansInstalments`, `LoansPayments`, `LoansContractInterestRate`) e https://github.com/OpenBanking-Brasil/openapi/blob/main/swagger-apis/financings/2.4.0.yml (enum `EnumProductSubType`).
 - **[CB]** Fonte secundária, MIT: TrainedLoop/cashbook-mcp, `pluggy/normalize.py`, `classify.py` e `pluggy/client.py`.
 
 ## Endpoints usados (somente leitura)
@@ -41,6 +43,7 @@ Fontes (consultadas em 15/11/2026):
 | `GET /v2/transactions?accountId=&dateFrom=` | Transações. Paginação por cursor, até 500 por página. | [BC], [TX] |
 | `GET /bills?accountId=&pageSize=500&page=N` | Faturas **fechadas** do cartão. Paginação por página (`page`, `totalPages`); `pageSize` máximo 500. Só chamado para contas `credit_card`. | [OAS], [BILL] |
 | `GET /identity?itemId=` | Documento do titular do item (`document`, `documentType`). Só o hash é gravado. Uma vez por item; `404 IDENTITY_NOT_FOUND` = sem identidade. | [OAS], [ID] |
+| `GET /loans?itemId=` | Empréstimos, financiamentos, adiantamento a depositante e direitos creditórios (`kind`). A resposta tem `{page, total, totalPages, results}`; o endpoint só documenta `itemId`, então `page` só é mandado se `totalPages` > 1, e a leitura para se a página não trouxer contrato novo. Cada sync substitui os contratos do item; erro diferente de 401/403/429/5xx só gera aviso. | [LOAN], [OFB-LOAN] |
 | `GET /v2/investments?itemId=` | Posições de investimento do item. Paginação por cursor (`next`, igual à de transações); não traz as movimentações. Posições com `status = TOTAL_WITHDRAWAL` são ignoradas. Cada sync substitui a foto do item. | [INV] |
 
 - **v1 `/transactions`:** está deprecated e só funciona até 31/12/2026. Aplicações criadas a partir de 02/06/2026 já recebem `410 Gone` (`ENDPOINT_DEPRECATED`) [BC]. A [BP] mediu o 410 em itens MeuPluggy. Por isso usamos só a `/v2`.
@@ -154,6 +157,34 @@ Fase 3 (implementado, ver "Limpeza (dedupe)" abaixo): débito em conta com `cate
 | `transactions.status` | `POSTED` / `PENDING` | [OAS] |
 | `transactions.operation_type` | `operationType` (só Open Finance) | [OAS] |
 | `transactions.counterpart_doc_type` | `CPF` (11 dígitos) ou `CNPJ` (14) do documento da contraparte, derivado do tamanho. Não é sensível e serve para mascarar pessoas físicas no MCP. (Migração v2.) | derivado |
+
+## Empréstimos e financiamentos (`GET /loans`)
+
+Tabelas `loans` e `loan_payments` (migração v27), lidas pela ferramenta `loans`. O endpoint responde em conexões Meu Pluggy mesmo sem `LOANS` em `Item.products`; o que vem depende de a instituição liberar `LOAN`/`FINANCING` no consentimento (veja `status`). `contractNumber` e `ipocCode` identificam o contrato e **não** são lidos nem gravados.
+
+| Pluggy | Coluna | O que é | Open Finance |
+|---|---|---|---|
+| `kind` | `kind` | `LOAN`, `FINANCING`, `UNARRANGED_ACCOUNT_OVERDRAFT`, `INVOICE_FINANCING` | uma API por tipo |
+| `type` | `type` | Modalidade, no enum do Open Finance (`CHEQUE_ESPECIAL`, `CREDITO_PESSOAL_COM_CONSIGNACAO`, `AQUISICAO_BENS_VEICULOS_AUTOMOTORES`, `FINANCIAMENTO_HABITACIONAL_SFH` etc.) | `productSubType` (obrigatório) |
+| `productName` | `product_name` | Nome comercial | `productName` (obrigatório) |
+| `contractAmount` | `contract_cents` | Valor contratado | `contractAmount` (obrigatório) |
+| `payments.contractOutstandingBalance` | `outstanding_cents` | Saldo devedor: o valor para quitar hoje | `LoansPayments.contractOutstandingBalance` (obrigatório): "valor necessário para o cliente liquidar a dívida" |
+| `CET` | `cet` | Custo efetivo total anual, como fração (`0.29` = 29% a.a.). Passa de 1 quando o CET anual passa de 100% (ex.: cheque especial) | `CET` (obrigatório): taxa percentual anual, `'0.290000'` no exemplo |
+| `interestRates[]` | `interest_rates` (JSON) | `taxType` (nominal/efetiva), `taxPeriodicity` (`MONTHLY`/`YEARLY`), `calculation` (`21/252`, `30/360`, `30/365`), indexador (`referentialRateIndexerType`/`SubType`, ex.: `POS_FIXADO`/`TR_TBF`) e as taxas `preFixedRate`/`postFixedRate`, como fração | `LoansContractInterestRate` |
+| `amortizationScheduled` | `amortization` | `SAC`, `PRICE`, `SAM`, `WITHOUT_AMORTIZATION_SYSTEM`, `OTHERS` | `amortizationScheduled` (obrigatório) |
+| `installments.totalNumberOfInstallments`, `paidInstallments`, `dueInstallments`, `pastDueInstallments`, `contractRemainingNumber`, `typeContractRemaining` | `installments_*`, `remaining`, `remaining_unit` | Prazo total, parcelas pagas, a vencer e vencidas, e prazo restante na unidade de `typeContractRemaining` (`DAY`, `WEEK`, `MONTH`, `YEAR`; a Pluggy traduz o `DIA`/`MES` do Open Finance) | `LoansInstalments` |
+| `dueDate`, `contractDate`, `firstInstallmentDueDate` | `due_date`, `contract_date`, `first_installment_due_date` | Vencimento final, data da contratação e da primeira parcela | `dueDate`, `contractDate`, `firstInstalmentDueDate` |
+| `hasInsuranceContracted`, `warranties[].type` | `has_insurance`, `warranties` | Seguro contratado e tipo das garantias (ex.: `ALIENACAO_FIDUCIARIA`) | `LoansWarranties` |
+| `payments.releases[]` | `loan_payments` | Pagamentos: `paidDate`, `paidAmount`, `isOverParcelPayment` (pagamento fora das parcelas, como amortização extra) | `LoansReleases`: "pagamentos realizados no período" |
+| `date` | `as_of` | Data da informação | — |
+
+Formato observado numa conexão Meu Pluggy real (só chaves e formatos; nenhum valor guardado):
+
+- `totalRemainingAmount`, `nextInstallmentAmount` e `payments.contractOutstandingBalanceUpdatedAt` vieram `null`. O Open Finance só obriga os dois primeiros para crédito pessoal (`CREDITO_PESSOAL_CLEAN`). Por isso o saldo devedor sai de `contractOutstandingBalance` e a ferramenta mostra a mediana dos 3 últimos pagamentos regulares (`recent_installment`), que não é a próxima parcela.
+- Taxas vieram como fração (`< 1`); o CET também, e passou de 1 num cheque especial.
+- `paidDate` vem com hora (ISO completo) e as `releases` não vêm em ordem: o cliente guarda só a data e ordena.
+- O número de `releases` não bate com `paidInstallments` (as `releases` são as do período), mas `paidInstallments + contractRemainingNumber = totalNumberOfInstallments` e `dueInstallments = contractRemainingNumber`. As parcelas restantes saem de `contractRemainingNumber`.
+- No cheque especial, as contagens vêm em `DAY` e não fecham entre si. A ferramenta não mostra parcelas para cheque especial, conta garantida e capital de giro rotativo.
 
 ## Faturas de cartão (`GET /bills`)
 

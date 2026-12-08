@@ -321,3 +321,36 @@ def test_sync_stores_mcc_and_categorizes_by_it(store: db.Store) -> None:
         (CARD_ID,),
     ).fetchall()
     assert [tuple(r) for r in rows] == [("0000", 5311, "Compras"), ("9999", 5817, "Assinaturas")]
+
+
+def test_sync_stores_loans(store: db.Store) -> None:
+    fake = FakePluggy()
+    with fake.client() as c:
+        r = sync_profile(store, c, PROFILE, today=TODAY)
+    assert r.loans == 2
+    assert _count(store, "loans") == 2 and _count(store, "loan_payments") == 5
+    cols = {row[1] for row in store.conn.execute("PRAGMA table_info(loans)")}
+    assert not {"contract_number", "ipoc_code"} & cols
+    fake.loans = [load("loans_page1.json") | {"results": load("loans_page1.json")["results"][:1]}]
+    with fake.client() as c:
+        sync_profile(store, c, PROFILE, today=TODAY)
+    assert _count(store, "loans") == 1 and _count(store, "loan_payments") == 0
+
+
+def test_sync_loans_optional(store: db.Store) -> None:
+    fake = FakePluggy(loans_status=404)
+    with fake.client() as c:
+        r = sync_profile(store, c, PROFILE, today=TODAY)
+    assert r.loans == 0 and any("loans unavailable" in w for w in r.warnings)
+    assert r.new == 8
+
+
+def test_sync_loans_kept_when_consent_lapsed(store: db.Store) -> None:
+    fake = FakePluggy()
+    with fake.client() as c:
+        sync_profile(store, c, PROFILE, today=TODAY)
+    fake.item = {**fake.item, "consentExpiresAt": "2020-01-01T00:00:00.000Z"}
+    fake.loans = []
+    with fake.client() as c:
+        sync_profile(store, c, PROFILE, today=TODAY)
+    assert _count(store, "loans") == 2

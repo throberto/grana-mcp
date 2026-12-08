@@ -68,6 +68,7 @@ uv tool install git+https://github.com/throberto/grana-mcp@main   # atualize com
 | `card_bills` | Faturas fechadas, fatura aberta e parcelas futuras. Quando o banco marca as compras que já estão numa fatura fechada, a fatura aberta é calculada a partir das que ainda não estão, e `items=true` lista o que cai nela |
 | `balances` | Saldo de cada conta no último sync e, nos cartões, valor em aberto, limite e limite disponível |
 | `portfolio` | Carteira de investimentos por tipo, instituição, emissor, perfil ou origem: valor bruto e líquido, IR e IOF provisionados, disponível para resgate, taxa contratada, vencimento e fim da carência |
+| `loans` | Empréstimos, financiamentos e cheque especial: saldo devedor, parcelas pagas e restantes, CET, taxas, sistema de amortização e últimos pagamentos ("quanto falta pagar do financiamento?") |
 | `investment_deadlines` | O que vence ou sai da carência nos próximos N dias (padrão 60). O `board` mostra os próximos 30 dias |
 | `board` | Painel da casa: gasto do mês, orçamentos, objetivos, avisos, faturas que vencem nos próximos 10 dias (com o que falta pagar) e vencimentos de investimentos |
 | `weekly_digest` | Resumo semanal pronto: faturas e investimentos que vencem, gasto da semana, o que saiu do padrão e avisos de sincronização (veja [Resumo semanal](#resumo-semanal)) |
