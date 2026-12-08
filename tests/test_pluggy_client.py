@@ -156,6 +156,7 @@ def test_only_get_and_post_auth_go_over_the_wire() -> None:
         c.list_investments(ITEM_ID)
         c.list_resources(ITEM_ID)
         c.list_loans(ITEM_ID)
+        c.list_investment_transactions(ITEM_ID)
     for method, path in fake.paths():
         assert method == "GET" or (method, path) == ("POST", "/auth"), (method, path)
 
@@ -173,6 +174,7 @@ def test_client_exposes_no_write_methods() -> None:
         "list_investments",
         "list_resources",
         "list_loans",
+        "list_investment_transactions",
         "get_identity_document",
     }
 
@@ -186,6 +188,7 @@ ALLOWED_PATH_PREFIXES = (
     "/bills",
     "/identity",
     "/loans",
+    "/investments/",
 )
 
 
@@ -347,3 +350,34 @@ def test_loans_error_is_raised() -> None:
     fake = FakePluggy(loans_status=500)
     with fake.client() as c, pytest.raises(PluggyError):
         c.list_loans(ITEM_ID)
+
+
+# --- investment transactions ---
+
+
+def test_investment_transactions_cover_withdrawn_positions() -> None:
+    fake = FakePluggy()
+    with fake.client() as c:
+        txs = {t.id[-2:]: t for t in c.list_investment_transactions(ITEM_ID)}
+    assert len(txs) == 8
+    assert txs["05"].investment_status == "TOTAL_WITHDRAWAL"
+    assert (txs["02"].direction, txs["03"].direction, txs["04"].direction) == ("in", "out", "out")
+    assert txs["03"].income_tax_cents == 30_00 and txs["03"].type == "BUY"
+    assert txs["08"].net_cents == 184_50 and txs["08"].iof_cents == 50
+    assert txs["04"].net_cents is None and txs["04"].amount_cents == 0
+    assert txs["07"].purchase_date is None
+    assert txs["01"].tx_date == date(2026, 1, 12)
+    calls = [r for r in fake.requests if r.url.path.endswith("/transactions")]
+    assert len(calls) == 4
+    assert all(
+        r.method == "GET"
+        and r.url.path.startswith("/investments/")
+        and "itemId" not in r.url.params
+        for r in calls
+    )
+
+
+def test_investment_transactions_error_is_raised() -> None:
+    fake = FakePluggy(investment_transactions_status=500)
+    with fake.client() as c, pytest.raises(PluggyError):
+        c.list_investment_transactions(ITEM_ID)

@@ -237,7 +237,8 @@ def sync(
             f"[{p.id}] ok: {r.items} item(ns), {r.accounts} conta(s), {r.fetched} transações "
             f"lidas; {r.new} novas, {r.updated} atualizadas, {r.deleted} removidas; "
             f"faturas fechadas: {r.bills_new} novas, {r.bills_updated} atualizadas; "
-            f"{r.investments} investimento(s); {r.loans} empréstimo(s) ou financiamento(s)."
+            f"{r.investments} investimento(s), {r.investment_transactions} movimentação(ões) "
+            f"de investimento; {r.loans} empréstimo(s) ou financiamento(s)."
         )
         if r.sign_mismatches:
             typer.echo(

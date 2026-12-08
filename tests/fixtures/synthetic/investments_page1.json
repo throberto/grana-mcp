@@ -11,7 +11,7 @@
       "quantity": 10,
       "value": 1052.3456,
       "amount": 10523.456,
-      "balance": 10101.10,
+      "balance": 10101.1,
       "amountOriginal": 10000,
       "amountProfit": null,
       "rate": 110,
@@ -24,7 +24,8 @@
       "taxes": 101.234,
       "taxes2": 0,
       "amountWithdrawal": 10000.5,
-      "issuer": "BANCO SINTETICO S.A."
+      "issuer": "BANCO SINTETICO S.A.",
+      "purchaseDate": "2026-01-12T00:00:00.000Z"
     },
     {
       "id": "33333333-3333-4333-8333-000000000002",

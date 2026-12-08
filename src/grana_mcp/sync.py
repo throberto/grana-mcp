@@ -36,6 +36,7 @@ class SyncResult:
     investments: int = 0
     resources: int = 0
     loans: int = 0
+    investment_transactions: int = 0
     dedupe: DedupeResult | None = None
     warnings: list[str] = field(default_factory=list)
 
@@ -115,6 +116,34 @@ def _sync_loans(
     if lapsed and not loans:
         return
     result.loans += store.replace_loans(profile.id, item_id, loans)
+
+
+def _sync_investment_transactions(
+    store: Store,
+    provider: Provider,
+    profile: Profile,
+    item_id: str,
+    lapsed: bool,
+    result: SyncResult,
+) -> None:
+    """Investment movements, optional like positions."""
+    try:
+        txs = provider.list_investment_transactions(item_id)
+    except PluggyError as exc:
+        if exc.status in (401, 403, 429) or exc.status is None or exc.status >= 500:
+            raise
+        result.warnings.append(
+            f"item {item_id}: investment transactions unavailable ({exc.status})"
+        )
+        return
+    if lapsed and not txs:
+        return
+    window_start = min((t.tx_date for t in txs), default=None)
+    if window_start is None:
+        return
+    result.investment_transactions += store.upsert_investment_transactions(
+        profile.id, item_id, txs, window_start
+    )
 
 
 def _learn_identity(
@@ -229,6 +258,7 @@ def sync_profile(
             _sync_investments(store, provider, profile, item_id, consent_lapsed, result)
             _sync_resources(store, provider, item_id, consent_lapsed, result)
             _sync_loans(store, provider, profile, item_id, consent_lapsed, result)
+            _sync_investment_transactions(store, provider, profile, item_id, consent_lapsed, result)
             if identity:
                 _learn_identity(store, provider, profile, item_id, result)
             store.mark_item_synced(item_id)

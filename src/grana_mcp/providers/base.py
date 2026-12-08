@@ -149,6 +149,34 @@ class Investment:
 
 
 @dataclass(frozen=True, slots=True)
+class InvestmentTransaction:
+    """A movement of an investment position (contribution, withdrawal, interest, tax).
+
+    ``direction`` is ``"in"`` when money goes into the position and ``"out"`` when
+    it leaves it. Open Finance only exposes the last 12 months.
+    """
+
+    id: str
+    investment_id: str
+    item_id: str
+    investment_name: str
+    investment_type: str | None
+    investment_subtype: str | None
+    investment_status: str | None
+    purchase_date: date | None
+    tx_date: date
+    type: str  # BUY, SELL, TAX, TRANSFER, INTEREST, AMORTIZATION
+    direction: Literal["in", "out"]
+    description: str | None
+    quantity: float | None
+    amount_cents: int
+    net_cents: int | None
+    income_tax_cents: int
+    iof_cents: int
+    fees_cents: int
+
+
+@dataclass(frozen=True, slots=True)
 class InterestRate:
     """One contracted rate. Rates are fractions (0.006 = 0,6%)."""
 
@@ -225,6 +253,8 @@ class Provider(Protocol):
     def list_resources(self, item_id: str) -> list[Resource]: ...
 
     def list_loans(self, item_id: str) -> list[Loan]: ...
+
+    def list_investment_transactions(self, item_id: str) -> list[InvestmentTransaction]: ...
 
     def get_identity_document(self, item_id: str) -> str | None:
         """Digits of the item holder's CPF/CNPJ, or None when unavailable. Kept in

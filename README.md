@@ -68,6 +68,7 @@ uv tool install git+https://github.com/throberto/grana-mcp@main   # atualize com
 | `card_bills` | Faturas fechadas, fatura aberta e parcelas futuras. Quando o banco marca as compras que já estão numa fatura fechada, a fatura aberta é calculada a partir das que ainda não estão, e `items=true` lista o que cai nela |
 | `balances` | Saldo de cada conta no último sync e, nos cartões, valor em aberto, limite e limite disponível |
 | `portfolio` | Carteira de investimentos por tipo, instituição, emissor, perfil ou origem: valor bruto e líquido, IR e IOF provisionados, disponível para resgate, taxa contratada, vencimento e fim da carência |
+| `investment_transactions` | Movimentações dos investimentos: aplicações, resgates bruto e líquido, IR e IOF por mês, e quanto cada título de renda fixa rendeu pelo fluxo ("quanto aportei este ano?", "quanto paguei de IR nos resgates?"). A Open Finance só manda 12 meses; o grana guarda o histórico a cada sync |
 | `loans` | Empréstimos, financiamentos e cheque especial: saldo devedor, parcelas pagas e restantes, CET, taxas, sistema de amortização e últimos pagamentos ("quanto falta pagar do financiamento?") |
 | `investment_deadlines` | O que vence ou sai da carência nos próximos N dias (padrão 60). O `board` mostra os próximos 30 dias |
 | `board` | Painel da casa: gasto do mês, orçamentos, objetivos, avisos, faturas que vencem nos próximos 10 dias (com o que falta pagar) e vencimentos de investimentos |
@@ -169,7 +170,9 @@ Formatos de CSV: `nubank-cartao`, `nubank-conta` e `generic` (`date,description,
 
 ## Investimentos
 
-O `grana-mcp sync` também lê as posições de investimento de cada conexão (Pluggy, `GET /v2/investments`). Pela Open Finance vêm o valor bruto e o líquido, a quantidade, a taxa contratada, o indexador e o vencimento. A rentabilidade medida não vem.
+O `grana-mcp sync` também lê as posições de investimento de cada conexão (Pluggy, `GET /v2/investments`). Pela Open Finance vêm o valor bruto e o líquido, a quantidade, a taxa contratada, o indexador e o vencimento. A rentabilidade medida não vem: a especificação do Open Finance só tem a remuneração contratada.
+
+O sync também lê as movimentações de cada posição, inclusive das já resgatadas: aplicações, resgates, IR e IOF retidos. A Open Finance só manda os últimos 12 meses, então o grana guarda o que já leu e o histórico cresce a cada sync. Com isso, a ferramenta `investment_transactions` calcula quanto um título de renda fixa rendeu de fato (saldo atual + resgates − aplicações) quando tem o histórico desde a compra.
 
 Para a carteira de uma corretora que a Open Finance não traz por completo, importe a planilha de **Posição** da Área do Investidor da B3 (investidor.b3.com.br, Extratos > Posição > Baixar Excel):
 
