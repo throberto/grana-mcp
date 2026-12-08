@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.5.0](https://github.com/throberto/grana-mcp/compare/v0.4.0...v0.5.0) (2026-12-08)
+
+
+### Novidades
+
+* **emprestimos:** lê empréstimos e financiamentos pelo /loans ([#42](https://github.com/throberto/grana-mcp/issues/42)) ([7406f3c](https://github.com/throberto/grana-mcp/commit/7406f3c088bdcaa9c76ad044a86f5594b427e3dc)), closes [#13](https://github.com/throberto/grana-mcp/issues/13)
+* **investimentos:** lê as movimentações dos investimentos ([#44](https://github.com/throberto/grana-mcp/issues/44)) ([5d7ef7c](https://github.com/throberto/grana-mcp/commit/5d7ef7c8de431433aac2778de103f68ac3b10d5c)), closes [#11](https://github.com/throberto/grana-mcp/issues/11)
+* **status:** mostra o que cada banco libera no consentimento ([#40](https://github.com/throberto/grana-mcp/issues/40)) ([0f88948](https://github.com/throberto/grana-mcp/commit/0f88948ff49b3b2491bca8bc9bb7d4e35de98e47)), closes [#14](https://github.com/throberto/grana-mcp/issues/14)
+
 ## [0.4.0](https://github.com/throberto/grana-mcp/compare/v0.3.0...v0.4.0) (2026-12-07)
 
 
