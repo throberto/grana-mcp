@@ -1,6 +1,6 @@
 [project]
 name = "grana-mcp"
-version = "0.4.0"
+version = "0.5.0"
 description = "Servidor MCP somente leitura para finanças pessoais no Brasil (Open Finance via Meu Pluggy)"
 readme = "README.md"
 license = "MIT"
