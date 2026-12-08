@@ -148,6 +148,63 @@ class Investment:
     issuer: str | None = None
 
 
+@dataclass(frozen=True, slots=True)
+class InterestRate:
+    """One contracted rate. Rates are fractions (0.006 = 0,6%)."""
+
+    tax_type: str | None  # NOMINAL, EFFECTIVE
+    periodicity: str | None  # MONTHLY, YEARLY
+    calculation: str | None  # 21/252, 30/360, 30/365
+    indexer: str | None  # PRE_FIXADO, POS_FIXADO, FLUTUANTES, INDICES_PRECOS, ...
+    indexer_subtype: str | None  # TR_TBF, CDI, IPCA, SELIC, ...
+    pre_fixed: float | None
+    post_fixed: float | None
+
+
+@dataclass(frozen=True, slots=True)
+class LoanPayment:
+    paid_date: date
+    amount_cents: int
+    over_parcel: bool
+
+
+@dataclass(frozen=True, slots=True)
+class Loan:
+    """A credit contract (Open Finance loans, financings, overdraft, invoice financing).
+
+    ``outstanding_cents`` is the amount needed to settle the debt today. ``cet`` is
+    the annual total effective cost as a fraction (0.29 = 29% a.a.). Contract
+    number and IPOC are not kept. ``payments`` are the ones the institution sent
+    (Open Finance: those of the period), not the whole history.
+    """
+
+    id: str
+    item_id: str
+    kind: str  # LOAN, FINANCING, INVOICE_FINANCING, UNARRANGED_ACCOUNT_OVERDRAFT
+    type: str | None
+    product_name: str
+    currency: str
+    contract_date: date | None
+    due_date: date | None
+    first_installment_due_date: date | None
+    contract_cents: int | None
+    outstanding_cents: int | None
+    cet: float | None
+    periodicity: str | None
+    amortization: str | None
+    installments_total: int | None
+    installments_paid: int | None
+    installments_due: int | None
+    installments_past_due: int | None
+    remaining: int | None
+    remaining_unit: str | None  # DAY, WEEK, MONTH, YEAR
+    has_insurance: bool | None
+    warranties: tuple[str, ...] = ()
+    interest_rates: tuple[InterestRate, ...] = ()
+    payments: tuple[LoanPayment, ...] = ()
+    as_of: date | None = None
+
+
 class Provider(Protocol):
     """Read-only access to one data source."""
 
@@ -166,6 +223,8 @@ class Provider(Protocol):
     def list_investments(self, item_id: str) -> list[Investment]: ...
 
     def list_resources(self, item_id: str) -> list[Resource]: ...
+
+    def list_loans(self, item_id: str) -> list[Loan]: ...
 
     def get_identity_document(self, item_id: str) -> str | None:
         """Digits of the item holder's CPF/CNPJ, or None when unavailable. Kept in

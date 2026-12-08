@@ -1,0 +1,123 @@
+{
+  "page": 1,
+  "total": 2,
+  "totalPages": 1,
+  "results": [
+    {
+      "id": "33333333-3333-4333-8333-000000000001",
+      "itemId": "11111111-1111-4111-8111-000000000001",
+      "contractNumber": "SINTETICO-0001",
+      "ipocCode": "00000000SINTETICO0001",
+      "productName": "Limite Sintetico",
+      "type": "CHEQUE_ESPECIAL",
+      "kind": "LOAN",
+      "productSubTypeCategory": null,
+      "hasInsuranceContracted": null,
+      "totalRemainingAmount": null,
+      "nextInstallmentAmount": null,
+      "date": "2026-11-14T00:00:00.000Z",
+      "contractDate": "2025-01-10T00:00:00.000Z",
+      "disbursementDates": null,
+      "settlementDate": null,
+      "contractAmount": 1000.00,
+      "currencyCode": "BRL",
+      "dueDate": "2027-01-10T00:00:00.000Z",
+      "installmentPeriodicity": "WITHOUT_REGULAR_PERIODICITY",
+      "firstInstallmentDueDate": null,
+      "CET": 1.5,
+      "amortizationScheduled": "WITHOUT_AMORTIZATION_SYSTEM",
+      "interestRates": [
+        {
+          "taxType": "EFFECTIVE",
+          "interestRateType": "COMPOUND",
+          "taxPeriodicity": "MONTHLY",
+          "calculation": "21/252",
+          "referentialRateIndexerType": "PRE_FIXADO",
+          "referentialRateIndexerSubType": "PRE_FIXADO",
+          "preFixedRate": 0.079,
+          "postFixedRate": 0
+        }
+      ],
+      "contractedFees": [],
+      "contractedFinanceCharges": [],
+      "warranties": [],
+      "installments": {
+        "typeNumberOfInstallments": "DAY",
+        "totalNumberOfInstallments": 730,
+        "typeContractRemaining": "DAY",
+        "contractRemainingNumber": 57,
+        "paidInstallments": 0,
+        "dueInstallments": 0,
+        "pastDueInstallments": 0,
+        "balloonPayments": null
+      },
+      "payments": {
+        "contractOutstandingBalance": 0,
+        "contractOutstandingBalanceUpdatedAt": null,
+        "releases": []
+      }
+    },
+    {
+      "id": "33333333-3333-4333-8333-000000000002",
+      "itemId": "11111111-1111-4111-8111-000000000001",
+      "contractNumber": "SINTETICO-0002",
+      "ipocCode": "00000000SINTETICO0002",
+      "productName": "Financiamento Sintetico",
+      "type": "AQUISICAO_BENS_VEICULOS_AUTOMOTORES",
+      "kind": "FINANCING",
+      "hasInsuranceContracted": true,
+      "date": "2026-11-14T00:00:00.000Z",
+      "contractDate": "2025-06-01T00:00:00.000Z",
+      "disbursementDates": ["2025-06-05"],
+      "contractAmount": 48000.00,
+      "currencyCode": "BRL",
+      "dueDate": "2029-06-15T00:00:00.000Z",
+      "installmentPeriodicity": "MONTHLY",
+      "firstInstallmentDueDate": "2025-07-15T00:00:00.000Z",
+      "CET": 0.2245,
+      "amortizationScheduled": "PRICE",
+      "interestRates": [
+        {
+          "taxType": "NOMINAL",
+          "interestRateType": "COMPOUND",
+          "taxPeriodicity": "YEARLY",
+          "calculation": "30/360",
+          "referentialRateIndexerType": "POS_FIXADO",
+          "referentialRateIndexerSubType": "CDI",
+          "preFixedRate": 0,
+          "postFixedRate": 0.035
+        }
+      ],
+      "contractedFees": [
+        {"name": "Tarifa Sintetica", "code": "TC", "chargeType": "UNIQUE", "charge": "FIXED", "amount": 500, "rate": 0}
+      ],
+      "contractedFinanceCharges": [
+        {"type": "MULTA_ATRASO_PAGAMENTO", "additionalInfo": "Sintetico", "rate": 0.02}
+      ],
+      "warranties": [
+        {"currencyCode": "BRL", "type": "ALIENACAO_FIDUCIARIA", "subtype": "VEICULOS", "amount": 60000}
+      ],
+      "installments": {
+        "typeNumberOfInstallments": "MONTH",
+        "totalNumberOfInstallments": 48,
+        "typeContractRemaining": "MONTH",
+        "contractRemainingNumber": 31,
+        "paidInstallments": 17,
+        "dueInstallments": 31,
+        "pastDueInstallments": 0,
+        "balloonPayments": null
+      },
+      "payments": {
+        "contractOutstandingBalance": 36210.55,
+        "contractOutstandingBalanceUpdatedAt": null,
+        "releases": [
+          {"installmentId": "000016", "paidDate": "2026-10-15T03:00:00.000Z", "paidAmount": 1450.10, "currencyCode": "BRL", "isOverParcelPayment": false, "overParcel": {"fees": [], "charges": [{"type": "SEM_ENCARGO", "amount": 0, "additionalInfo": null}]}},
+          {"installmentId": "000017", "paidDate": "2026-11-16T03:00:00.000Z", "paidAmount": 1450.10, "currencyCode": "BRL", "isOverParcelPayment": false, "overParcel": {"fees": [], "charges": []}},
+          {"installmentId": "000015", "paidDate": "2026-09-15T03:00:00.000Z", "paidAmount": 1450.10, "currencyCode": "BRL", "isOverParcelPayment": false, "overParcel": {"fees": [], "charges": []}},
+          {"installmentId": "EXTRA1", "paidDate": "2026-08-20T03:00:00.000Z", "paidAmount": 2000.00, "currencyCode": "BRL", "isOverParcelPayment": true, "overParcel": {"fees": [], "charges": []}},
+          {"installmentId": "000001", "paidDate": "2025-07-15T03:00:00.000Z", "paidAmount": 1450.10, "currencyCode": "BRL", "isOverParcelPayment": false, "overParcel": {"fees": [], "charges": []}}
+        ]
+      }
+    }
+  ]
+}

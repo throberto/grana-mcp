@@ -6,6 +6,7 @@ The database file is created with mode 0600 inside a 0700 directory.
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import re
 import secrets
@@ -19,9 +20,17 @@ from pathlib import Path
 from typing import Literal
 
 from grana_mcp.config import ensure_private_dir
-from grana_mcp.providers.base import Account, Bill, Investment, Item, Resource, Transaction
+from grana_mcp.providers.base import (
+    Account,
+    Bill,
+    Investment,
+    Item,
+    Loan,
+    Resource,
+    Transaction,
+)
 
-LATEST_VERSION = 26  # bump together with a new store/migrations/NNNN_*.sql
+LATEST_VERSION = 27  # bump together with a new store/migrations/NNNN_*.sql
 _MIGRATION_RE = re.compile(r"^(\d{4})_[a-z0-9_]+\.sql$")
 
 # Provider-owned transaction columns. Re-syncs overwrite only these; columns
@@ -105,6 +114,10 @@ def migrate(conn: sqlite3.Connection) -> int:
             "COMMIT;"
         )
     return schema_version(conn)
+
+
+def _iso(value: date | None) -> str | None:
+    return value.isoformat() if value else None
 
 
 # --- per-install salt for CPF/CNPJ hashes ---
@@ -383,6 +396,73 @@ class Store:
             rows,
         )
         return len(rows)
+
+    def replace_loans(self, profile_id: str, item_id: str, loans: Iterable[Loan]) -> int:
+        """Replace the credit contracts of one item."""
+        self.conn.execute("DELETE FROM loans WHERE item_id = ?", (item_id,))
+        synced_at = now_utc()
+        n = 0
+        for loan in loans:
+            self.conn.execute(
+                "INSERT OR REPLACE INTO loans (id, profile_id, item_id, kind, type, product_name, "
+                "currency, contract_date, due_date, first_installment_due_date, contract_cents, "
+                "outstanding_cents, cet, periodicity, amortization, installments_total, "
+                "installments_paid, installments_due, installments_past_due, remaining, "
+                "remaining_unit, has_insurance, warranties, interest_rates, as_of, synced_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, "
+                "?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    loan.id,
+                    profile_id,
+                    item_id,
+                    loan.kind,
+                    loan.type,
+                    loan.product_name,
+                    loan.currency,
+                    _iso(loan.contract_date),
+                    _iso(loan.due_date),
+                    _iso(loan.first_installment_due_date),
+                    loan.contract_cents,
+                    loan.outstanding_cents,
+                    loan.cet,
+                    loan.periodicity,
+                    loan.amortization,
+                    loan.installments_total,
+                    loan.installments_paid,
+                    loan.installments_due,
+                    loan.installments_past_due,
+                    loan.remaining,
+                    loan.remaining_unit,
+                    None if loan.has_insurance is None else int(loan.has_insurance),
+                    json.dumps(list(loan.warranties)),
+                    json.dumps(
+                        [
+                            {
+                                "tax_type": r.tax_type,
+                                "periodicity": r.periodicity,
+                                "calculation": r.calculation,
+                                "indexer": r.indexer,
+                                "indexer_subtype": r.indexer_subtype,
+                                "pre_fixed": r.pre_fixed,
+                                "post_fixed": r.post_fixed,
+                            }
+                            for r in loan.interest_rates
+                        ]
+                    ),
+                    _iso(loan.as_of),
+                    synced_at,
+                ),
+            )
+            self.conn.executemany(
+                "INSERT INTO loan_payments (loan_id, seq, paid_date, amount_cents, over_parcel) "
+                "VALUES (?, ?, ?, ?, ?)",
+                [
+                    (loan.id, i, p.paid_date.isoformat(), p.amount_cents, int(p.over_parcel))
+                    for i, p in enumerate(loan.payments)
+                ],
+            )
+            n += 1
+        return n
 
     def delete_missing(self, account_id: str, since: date, keep_ids: set[str]) -> int:
         """Delete rows of ``account_id`` dated on/after ``since`` that the provider no

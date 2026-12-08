@@ -24,6 +24,7 @@ from mcp.types import ToolAnnotations
 
 from grana_mcp import __version__, board, config, context, digest, memory
 from grana_mcp.analytics import consent, queries
+from grana_mcp.analytics import loans as loan_data
 from grana_mcp.analytics.card_bill import estimate_open_bill
 from grana_mcp.analytics.periods import (
     Period,
@@ -1230,6 +1231,21 @@ class GranaTools:
             "summary": summary,
         }
 
+    def loans(self) -> dict[str, Any]:
+        """Credit contracts as of the last sync."""
+        with self._conn() as conn:
+            items = loan_data.contracts(conn, self._today())
+        return {
+            "contracts": items[:MAX_ROWS],
+            "total_outstanding": money(
+                sum(i["outstanding"]["cents"] for i in items if i["outstanding"])
+            ),
+            "note": "Do último sync. 'outstanding' é o saldo devedor para quitar hoje, "
+            "informado pela instituição. 'recent_installment' é a mediana dos últimos "
+            "pagamentos, não a próxima parcela. Taxas e CET são os contratados. " + UNTRUSTED_SHORT,
+            "summary": loan_data.summary(items),
+        }
+
     def household_context(self) -> dict[str, Any]:
         today = self._today()
         cards = self.card_bills()["cards"]
@@ -1752,6 +1768,18 @@ def build_server(
     )
     def balances(account: str | None = None) -> dict[str, Any]:
         return tools.balances(sanitize_text(account, 64) if account else None)
+
+    @server.tool(
+        annotations=_RO,
+        description="Empréstimos, financiamentos e cheque especial das conexões (ex.: "
+        "'quanto falta pagar do financiamento?', 'quantas parcelas restam?', 'vale a pena "
+        "amortizar?'): saldo devedor para quitar hoje, valor contratado, parcelas pagas e "
+        "restantes, CET anual, taxas de juros, sistema de amortização (SAC, Price), "
+        "vencimento final, último pagamento e total pago em 12 meses. Só aparecem "
+        "contratos de instituições conectadas. " + UNTRUSTED_SHORT,
+    )
+    def loans() -> dict[str, Any]:
+        return tools.loans()
 
     @server.tool(
         annotations=_RO,

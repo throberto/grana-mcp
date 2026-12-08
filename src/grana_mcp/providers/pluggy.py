@@ -9,6 +9,8 @@ Only these HTTP calls exist in this module, on purpose:
 * ``GET  /bills?accountId=``  closed credit card bills of an account, page pagination
 * ``GET  /identity?itemId=``  holder document of an item (only ``document`` is read)
 * ``GET  /v2/investments``    investment positions of an item, cursor pagination
+* ``GET  /items/{id}/resources`` products declared for the consent, page pagination
+* ``GET  /loans?itemId=``     credit contracts of an item, page pagination
 
 There is no code for payments, Pix, transfers, connect tokens, item
 update/refresh/delete or anything else that writes.
@@ -43,8 +45,11 @@ from grana_mcp.providers.base import (
     AccountKind,
     Bill,
     BillPayment,
+    InterestRate,
     Investment,
     Item,
+    Loan,
+    LoanPayment,
     Resource,
     Transaction,
 )
@@ -66,6 +71,7 @@ RESOURCES_PATH = "/items/{}/resources"
 RESOURCES_PAGE_SIZE = 500
 MAX_RESOURCE_PAGES = 20
 MAX_BILL_PAGES = 20
+MAX_LOAN_PAGES = 20
 
 
 class PluggyError(Exception):
@@ -223,6 +229,64 @@ class _RawInvestment(_Raw):
     taxes2: Decimal | None = None
     amountWithdrawal: Decimal | None = None
     issuer: str | None = None
+
+
+class _RawLoanInterestRate(_Raw):
+    taxType: str | None = None
+    taxPeriodicity: str | None = None
+    calculation: str | None = None
+    referentialRateIndexerType: str | None = None
+    referentialRateIndexerSubType: str | None = None
+    preFixedRate: Decimal | None = None
+    postFixedRate: Decimal | None = None
+
+
+class _RawLoanWarranty(_Raw):
+    type: str | None = None
+
+
+class _RawLoanInstallments(_Raw):
+    typeNumberOfInstallments: str | None = None
+    totalNumberOfInstallments: Decimal | None = None
+    typeContractRemaining: str | None = None
+    contractRemainingNumber: Decimal | None = None
+    paidInstallments: Decimal | None = None
+    dueInstallments: Decimal | None = None
+    pastDueInstallments: Decimal | None = None
+
+
+class _RawLoanRelease(_Raw):
+    paidDate: str | None = None
+    paidAmount: Decimal | None = None
+    isOverParcelPayment: bool | None = None
+
+
+class _RawLoanPayments(_Raw):
+    contractOutstandingBalance: Decimal | None = None
+    releases: list[_RawLoanRelease] | None = None
+
+
+class _RawLoan(_Raw):
+    # contractNumber and ipocCode identify the contract and are not read.
+    id: str
+    itemId: str
+    kind: str
+    type: str | None = None
+    productName: str | None = None
+    currencyCode: str | None = None
+    date: str | None = None
+    contractDate: str | None = None
+    dueDate: str | None = None
+    firstInstallmentDueDate: str | None = None
+    contractAmount: Decimal | None = None
+    CET: Decimal | None = None
+    installmentPeriodicity: str | None = None
+    amortizationScheduled: str | None = None
+    hasInsuranceContracted: bool | None = None
+    interestRates: list[_RawLoanInterestRate] | None = None
+    warranties: list[_RawLoanWarranty] | None = None
+    installments: _RawLoanInstallments | None = None
+    payments: _RawLoanPayments | None = None
 
 
 # --- Normalization (pure functions, unit-tested) ---
@@ -400,6 +464,81 @@ def normalize_bill(raw: _RawBill, account_id: str) -> Bill:
         ),
         allows_installments=raw.allowsInstallments,
         payments=payments,
+    )
+
+
+def _int_or_none(value: Decimal | None) -> int | None:
+    return int(value) if value is not None else None
+
+
+def _float_or_none(value: Decimal | None) -> float | None:
+    return float(value) if value is not None else None
+
+
+def _date_or_none(value: str | None) -> date | None:
+    try:
+        return calendar_date(value) if value else None
+    except ValueError:
+        return None
+
+
+def normalize_loan(raw: _RawLoan) -> Loan:
+    """Pluggy ``CET`` and rates are fractions, as in Open Finance (``0.29`` = 29%).
+
+    Installment counts come in the unit of ``typeContractRemaining``; for an
+    overdraft they are days and do not add up, so they are kept but not summed.
+    """
+    inst = raw.installments or _RawLoanInstallments()
+    pay = raw.payments or _RawLoanPayments()
+    payments = sorted(
+        (
+            LoanPayment(
+                paid_date=d,
+                amount_cents=to_cents(abs(r.paidAmount)),
+                over_parcel=bool(r.isOverParcelPayment),
+            )
+            for r in pay.releases or []
+            if r.paidAmount is not None and (d := _date_or_none(r.paidDate)) is not None
+        ),
+        key=lambda p: p.paid_date,
+    )
+    return Loan(
+        id=raw.id,
+        item_id=raw.itemId,
+        kind=raw.kind,
+        type=raw.type,
+        product_name=raw.productName or "",
+        currency=raw.currencyCode or "BRL",
+        contract_date=_date_or_none(raw.contractDate),
+        due_date=_date_or_none(raw.dueDate),
+        first_installment_due_date=_date_or_none(raw.firstInstallmentDueDate),
+        contract_cents=_cents_or_none(raw.contractAmount),
+        outstanding_cents=_cents_or_none(pay.contractOutstandingBalance),
+        cet=_float_or_none(raw.CET),
+        periodicity=raw.installmentPeriodicity,
+        amortization=raw.amortizationScheduled,
+        installments_total=_int_or_none(inst.totalNumberOfInstallments),
+        installments_paid=_int_or_none(inst.paidInstallments),
+        installments_due=_int_or_none(inst.dueInstallments),
+        installments_past_due=_int_or_none(inst.pastDueInstallments),
+        remaining=_int_or_none(inst.contractRemainingNumber),
+        remaining_unit=inst.typeContractRemaining,
+        has_insurance=raw.hasInsuranceContracted,
+        warranties=tuple(w.type for w in raw.warranties or [] if w.type),
+        interest_rates=tuple(
+            InterestRate(
+                tax_type=r.taxType,
+                periodicity=r.taxPeriodicity,
+                calculation=r.calculation,
+                indexer=r.referentialRateIndexerType,
+                indexer_subtype=r.referentialRateIndexerSubType,
+                pre_fixed=_float_or_none(r.preFixedRate),
+                post_fixed=_float_or_none(r.postFixedRate),
+            )
+            for r in raw.interestRates or []
+        ),
+        payments=tuple(payments),
+        as_of=_date_or_none(raw.date),
     )
 
 
@@ -747,6 +886,29 @@ class PluggyClient:
             page += 1
         log.info("item %s: %d resources", item_id, len(out))
         return out
+
+    def list_loans(self, item_id: str) -> list[Loan]:
+        """Credit contracts of an item (``GET /loans``): loans, financings, overdraft and
+        invoice financing."""
+        out: dict[str, Loan] = {}
+        page = 1
+        while True:
+            params = {"itemId": item_id}
+            if page > 1:
+                params["page"] = str(page)
+            body = self._get("/loans", params=params)
+            if not isinstance(body, dict):
+                raise PluggyError("unexpected /loans response shape")
+            before = len(out)
+            for r in body.get("results") or []:
+                loan = normalize_loan(_RawLoan.model_validate(r))
+                out[loan.id] = loan
+            total_pages = int(body.get("totalPages") or 1)
+            if page >= total_pages or page >= MAX_LOAN_PAGES or len(out) == before:
+                break
+            page += 1
+        log.info("item %s: %d loans", item_id, len(out))
+        return list(out.values())
 
     def _next_url(self, nxt: str, path: str = TRANSACTIONS_PATH) -> str:
         """``next`` is a query string to append to the path as-is (docs: Basic concepts)."""

@@ -120,7 +120,7 @@ def test_status_shows_shared_data(fake: FakePluggy) -> None:
     out = runner.invoke(cli.app, ["status"]).output
     assert (
         "dados liberados: Conta (1), Cartão de crédito (1 aguardando autorização), "
-        "Empréstimo (1) [o grana não lê], Tesouro Direto (1 indisponível)"
+        "Empréstimo (1), Tesouro Direto (1 indisponível)"
     ) in out
 
 
