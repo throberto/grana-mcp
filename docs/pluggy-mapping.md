@@ -30,6 +30,8 @@ Fontes (consultadas em 15/11/2026):
 - **[OFB-RES]** Especificação da API Resources do Open Finance Brasil (enums `type` e `status`): https://github.com/OpenBanking-Brasil/openapi/blob/main/swagger-apis/resources/3.0.0.yml
 - **[LOAN]** Loans: https://docs.pluggy.ai/en/docs/products/loans e https://docs.pluggy.ai/en/reference/loan/loans-list (schema `Loan`, consultados em 08/12/2026).
 - **[OFB-LOAN]** Especificações das APIs de empréstimos e financiamentos do Open Finance Brasil: https://github.com/OpenBanking-Brasil/openapi/blob/main/swagger-apis/loans/2.5.0.yml (schemas `LoansContract`, `LoansInstalments`, `LoansPayments`, `LoansContractInterestRate`) e https://github.com/OpenBanking-Brasil/openapi/blob/main/swagger-apis/financings/2.4.0.yml (enum `EnumProductSubType`).
+- **[INV-TX]** Investment transactions: https://docs.pluggy.ai/en/docs/products/investment-transactions (tipos, `movementType` e `expenses`, consultado em 08/12/2026).
+- **[OFB-FUNDS]**, **[OFB-TT]** Especificações de fundos e Tesouro Direto do Open Finance Brasil: https://github.com/OpenBanking-Brasil/openapi/tree/main/swagger-apis/funds e https://github.com/OpenBanking-Brasil/openapi/tree/main/swagger-apis/treasure-titles
 - **[CB]** Fonte secundária, MIT: TrainedLoop/cashbook-mcp, `pluggy/normalize.py`, `classify.py` e `pluggy/client.py`.
 
 ## Endpoints usados (somente leitura)
@@ -44,10 +46,11 @@ Fontes (consultadas em 15/11/2026):
 | `GET /bills?accountId=&pageSize=500&page=N` | Faturas **fechadas** do cartão. Paginação por página (`page`, `totalPages`); `pageSize` máximo 500. Só chamado para contas `credit_card`. | [OAS], [BILL] |
 | `GET /identity?itemId=` | Documento do titular do item (`document`, `documentType`). Só o hash é gravado. Uma vez por item; `404 IDENTITY_NOT_FOUND` = sem identidade. | [OAS], [ID] |
 | `GET /loans?itemId=` | Empréstimos, financiamentos, adiantamento a depositante e direitos creditórios (`kind`). A resposta tem `{page, total, totalPages, results}`; o endpoint só documenta `itemId`, então `page` só é mandado se `totalPages` > 1, e a leitura para se a página não trouxer contrato novo. Cada sync substitui os contratos do item; erro diferente de 401/403/429/5xx só gera aviso. | [LOAN], [OFB-LOAN] |
-| `GET /v2/investments?itemId=` | Posições de investimento do item. Paginação por cursor (`next`, igual à de transações); não traz as movimentações. Posições com `status = TOTAL_WITHDRAWAL` são ignoradas. Cada sync substitui a foto do item. | [INV] |
+| `GET /v2/investments?itemId=` | Posições de investimento do item. Paginação por cursor (`next`, igual à de transações); não traz as movimentações. Posições com `status = TOTAL_WITHDRAWAL` ficam fora da carteira, mas suas movimentações são lidas. Cada sync substitui a foto do item. | [INV] |
+| `GET /investments/{id}/transactions?pageSize=500&page=N` | Movimentações de cada posição, inclusive das resgatadas. Paginação por página (`page`, `totalPages`). A `/v2/investments/{id}/transactions` também responde, mas devolve `400 INVALID_PARAMETERS` com `pageSize` ou `itemId`, por isso usamos a v1. | [INV-TX], [OFB-RF] |
 
 - **v1 `/transactions`:** está deprecated e só funciona até 31/12/2026. Aplicações criadas a partir de 02/06/2026 já recebem `410 Gone` (`ENDPOINT_DEPRECATED`) [BC]. A [BP] mediu o 410 em itens MeuPluggy. Por isso usamos só a `/v2`.
-- **Investimentos:** `amount` é o valor bruto (com impostos) e `balance` é o líquido. Pela Open Finance, `amountProfit` e as rentabilidades medidas (`annualRate`, `lastMonthRate`, `lastTwelveMonthsRate`) chegam `null`; `rate`, `rateType` e `fixedAnnualRate` são a remuneração contratada. Quando `rate` é `null`, usamos `fixedAnnualRate` (ex.: Tesouro IPCA+) [INV].
+- **Investimentos:** `amount` é o valor bruto (com impostos) e `balance` é o líquido. Pela Open Finance, `amountProfit` e as rentabilidades medidas (`annualRate`, `lastMonthRate`) chegam `null`, porque as especificações só trazem a remuneração contratada (`Remuneration`: indexador, percentual do indexador e taxa pré), nunca a rentabilidade realizada [OFB-RF]. `lastTwelveMonthsRate` veio só em fundos, e é a rentabilidade do fundo, não a do cliente; `rate`, `rateType` e `fixedAnnualRate` são a remuneração contratada. Quando `rate` é `null`, usamos `fixedAnnualRate` (ex.: Tesouro IPCA+) [INV].
 - **Carência, impostos, resgate e emissor (migração v23):** campos opcionais de `/v2/investments` [INV], comparados com a API `bank-fixed-incomes` do Open Finance (`1.1.0.yml`, schemas `IdentifyProduct` e `ResponseBankFixedIncomesBalances`) [OFB-RF]. **NÃO VERIFICADO** num sync real.
 
   | Pluggy | Coluna | O que é | Open Finance |
@@ -185,6 +188,35 @@ Formato observado numa conexão Meu Pluggy real (só chaves e formatos; nenhum v
 - `paidDate` vem com hora (ISO completo) e as `releases` não vêm em ordem: o cliente guarda só a data e ordena.
 - O número de `releases` não bate com `paidInstallments` (as `releases` são as do período), mas `paidInstallments + contractRemainingNumber = totalNumberOfInstallments` e `dueInstallments = contractRemainingNumber`. As parcelas restantes saem de `contractRemainingNumber`.
 - No cheque especial, as contagens vêm em `DAY` e não fecham entre si. A ferramenta não mostra parcelas para cheque especial, conta garantida e capital de giro rotativo.
+
+## Movimentações de investimentos (`GET /investments/{id}/transactions`)
+
+Tabela `investment_transactions` (migração v28), lida pela ferramenta `investment_transactions`. A Open Finance só expõe os últimos 12 meses (`bank-fixed-incomes`: "movimentações históricas (últimos 12 meses)") [OFB-RF]. Por isso o sync faz upsert e só apaga linhas a partir da data mais antiga que a Pluggy devolveu: o que já saiu da janela fica guardado e o histórico cresce a cada sync.
+
+| Pluggy | Coluna | O que é | Open Finance |
+|---|---|---|---|
+| `type` | `type` | `BUY`, `SELL`, `TAX`, `TRANSFER`, `INTEREST`, `AMORTIZATION` | `transactionType` (`APLICACAO`, `RESGATE`, `VENCIMENTO`, `PAGAMENTO_JUROS`, `AMORTIZACAO`, `TRANSFERENCIA_*`...) |
+| `description` ou `movementType` | `direction` (`in`/`out`) | Dinheiro entrando ou saindo da posição. `ENTRADA`/`SAIDA` em `description` vence `type`; senão `movementType` (`CREDIT`/`DEBIT`); senão o tipo | `type` (`ENTRADA`/`SAIDA`, obrigatório) |
+| `date` | `date` | Data da movimentação (fuso de São Paulo) | `transactionDate` |
+| `amount` | `amount_cents` | Valor bruto | `transactionGrossValue` |
+| `netAmount` | `net_cents` | Valor líquido (bruto − IR − IOF); às vezes `null` | `transactionNetValue` |
+| `expenses.incomeTax` + `expenses.other` | `income_tax_cents` | IR retido. A Pluggy diz que `other` nunca se sobrepõe a `incomeTax` | `incomeTax` (obrigatório na `SAIDA` quando se aplica) |
+| `expenses.iof` | `iof_cents` | IOF retido | `financialTransactionTax` |
+| demais `expenses` (corretagem, liquidação, custódia...) | `fees_cents` | Só vêm com nota de corretagem | — |
+| `quantity` | `quantity` | Quantidade de títulos ou cotas | `transactionQuantity` |
+| `name`, `type`, `subtype`, `status`, `purchaseDate` do investimento | `investment_*`, `purchase_date` | Copiados da posição, para que as resgatadas apareçam com nome. `purchaseDate` `0001-01-01` vira `null` | — |
+
+`value` (preço unitário), `tradeDate`, `brokerageNumber`, `agreedRate`, `indexerPercentage` e `priceFactor` não são lidos.
+
+Formato observado numa conexão Meu Pluggy real (só chaves, tipos e contagens; nenhum valor guardado):
+
+- Só vieram `BUY` (com `movementType` `CREDIT`) e `SELL` (`DEBIT`). Nenhuma posição passou de uma página.
+- CDBs comprados há mais de 12 meses vêm sem nenhuma movimentação; nos comprados dentro da janela, a soma das aplicações bate com `amountOriginal`.
+- `expenses.incomeTax` vem preenchido nos resgates de CDB e de fundos; `iof` veio sempre `0` ou `null`. `netAmount` = `amount` − IR − IOF quando preenchido.
+- Fundos: `description` traz `ENTRADA`/`SAIDA`. Houve `BUY` com `SAIDA` e IR, todos na mesma data de fim de novembro (provavelmente come-cotas), e `SELL` com valor `0`. A ferramenta mostra o primeiro caso como "retenção de imposto" e não calcula rendimento de fundos.
+- Tesouro: posições resgatadas só com aplicações (sem o resgate) e `issueDate`/`purchaseDate` `0001-01-01`.
+
+O rendimento (`returns`) só é calculado para renda fixa com o histórico completo, isto é, quando a primeira aplicação guardada é da data da compra ou anterior: saldo atual (bruto e líquido, do `/v2/investments`) + resgates − aplicações. Posições resgatadas precisam ter ao menos um resgate. É um retorno simples, sem ponderar as datas.
 
 ## Faturas de cartão (`GET /bills`)
 

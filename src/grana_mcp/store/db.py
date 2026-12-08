@@ -24,13 +24,14 @@ from grana_mcp.providers.base import (
     Account,
     Bill,
     Investment,
+    InvestmentTransaction,
     Item,
     Loan,
     Resource,
     Transaction,
 )
 
-LATEST_VERSION = 27  # bump together with a new store/migrations/NNNN_*.sql
+LATEST_VERSION = 28  # bump together with a new store/migrations/NNNN_*.sql
 _MIGRATION_RE = re.compile(r"^(\d{4})_[a-z0-9_]+\.sql$")
 
 # Provider-owned transaction columns. Re-syncs overwrite only these; columns
@@ -463,6 +464,63 @@ class Store:
             )
             n += 1
         return n
+
+    def upsert_investment_transactions(
+        self,
+        profile_id: str,
+        item_id: str,
+        txs: Iterable[InvestmentTransaction],
+        window_start: date,
+    ) -> int:
+        """Upsert the movements of one item. Rows dated on/after ``window_start``
+        that the provider no longer returns are deleted; older ones are kept."""
+        synced_at = now_utc()
+        rows = [
+            (
+                t.id,
+                profile_id,
+                item_id,
+                t.investment_id,
+                t.investment_name,
+                t.investment_type,
+                t.investment_subtype,
+                t.investment_status,
+                _iso(t.purchase_date),
+                t.tx_date.isoformat(),
+                t.type,
+                t.direction,
+                t.description,
+                t.quantity,
+                t.amount_cents,
+                t.net_cents,
+                t.income_tax_cents,
+                t.iof_cents,
+                t.fees_cents,
+                synced_at,
+            )
+            for t in txs
+        ]
+        keep = {r[0] for r in rows}
+        stale = [
+            r[0]
+            for r in self.conn.execute(
+                "SELECT id FROM investment_transactions WHERE item_id = ? AND date >= ?",
+                (item_id, window_start.isoformat()),
+            )
+            if r[0] not in keep
+        ]
+        self.conn.executemany(
+            "DELETE FROM investment_transactions WHERE id = ?", [(i,) for i in stale]
+        )
+        self.conn.executemany(
+            "INSERT OR REPLACE INTO investment_transactions (id, profile_id, item_id, "
+            "investment_id, investment_name, investment_type, investment_subtype, "
+            "investment_status, purchase_date, date, type, direction, description, quantity, "
+            "amount_cents, net_cents, income_tax_cents, iof_cents, fees_cents, synced_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            rows,
+        )
+        return len(rows)
 
     def delete_missing(self, account_id: str, since: date, keep_ids: set[str]) -> int:
         """Delete rows of ``account_id`` dated on/after ``since`` that the provider no

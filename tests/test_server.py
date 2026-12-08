@@ -512,6 +512,7 @@ def test_mcp_registration(conn: sqlite3.Connection) -> None:
         "balances",
         "weekly_digest",
         "loans",
+        "investment_transactions",
     }
     assert not any("sync" in n for n in names)
     for t in listed:
@@ -522,7 +523,8 @@ def test_mcp_registration(conn: sqlite3.Connection) -> None:
         assert t.annotations.read_only_hint is (t.name not in writers)
     for name in ("spending_summary", "top_merchants", "find_transactions", "excluded_items",
                  "overview", "explain_category", "household_context", "portfolio",
-                 "investment_deadlines", "balances", "weekly_digest", "loans"):  # fmt: skip
+                 "investment_deadlines", "balances", "weekly_digest", "loans",
+                 "investment_transactions"):  # fmt: skip
         desc = next(t.description for t in listed if t.name == name) or ""
         assert "NÃO confiáveis" in desc
 

@@ -8,6 +8,7 @@ import pytest
 from grana_mcp import config
 from grana_mcp.config import Profile
 from grana_mcp.pipeline.categorize import run_categorize
+from grana_mcp.server import GranaTools
 from grana_mcp.store import db
 from grana_mcp.sync import sync_profile
 from tests.fakes import CARD_ID, ITEM_ID, FakePluggy, load
@@ -354,3 +355,72 @@ def test_sync_loans_kept_when_consent_lapsed(store: db.Store) -> None:
     with fake.client() as c:
         sync_profile(store, c, PROFILE, today=TODAY)
     assert _count(store, "loans") == 2
+
+
+def test_sync_stores_investment_transactions(store: db.Store) -> None:
+    fake = FakePluggy()
+    with fake.client() as c:
+        r = sync_profile(store, c, PROFILE, today=TODAY)
+    assert r.investment_transactions == 8
+    rows = {
+        row["id"][-2:]: row
+        for row in store.conn.execute("SELECT * FROM investment_transactions").fetchall()
+    }
+    assert rows["03"]["type"] == "BUY" and rows["03"]["direction"] == "out"
+    assert rows["03"]["income_tax_cents"] == 3000
+    assert rows["05"]["investment_status"] == "TOTAL_WITHDRAWAL"
+    assert rows["08"]["net_cents"] == 18450 and rows["08"]["iof_cents"] == 50
+    assert rows["07"]["purchase_date"] is None
+    assert rows["01"]["purchase_date"] == "2026-01-12" and rows["01"]["date"] == "2026-01-12"
+
+
+def test_sync_keeps_investment_history_older_than_the_window(store: db.Store) -> None:
+    fake = FakePluggy()
+    with fake.client() as c:
+        sync_profile(store, c, PROFILE, today=TODAY)
+    inv4 = "33333333-3333-4333-8333-000000000004"
+    page = fake.investment_transactions[inv4]
+    fake.investment_transactions[inv4] = page | {"results": page["results"][1:]}
+    inv2 = "33333333-3333-4333-8333-000000000002"
+    page = fake.investment_transactions[inv2]
+    fake.investment_transactions[inv2] = page | {"results": page["results"][:2]}
+    with fake.client() as c:
+        sync_profile(store, c, PROFILE, today=TODAY)
+    ids = {row[0][-2:] for row in store.conn.execute("SELECT id FROM investment_transactions")}
+    assert ids == {"01", "02", "03", "05", "06", "07", "08"}
+
+
+def test_sync_investment_transactions_optional(store: db.Store) -> None:
+    fake = FakePluggy(investment_transactions_status=404)
+    with fake.client() as c:
+        r = sync_profile(store, c, PROFILE, today=TODAY)
+    assert r.investment_transactions == 0
+    assert any("investment transactions unavailable" in w for w in r.warnings)
+    assert r.investments == 3
+
+
+def test_investment_transactions_tool(store: db.Store) -> None:
+    fake = FakePluggy()
+    with fake.client() as c:
+        sync_profile(store, c, PROFILE, today=TODAY)
+    store.conn.commit()
+    tools = GranaTools(config.db_path(), lambda: TODAY)
+    out = tools.investment_transactions()
+    t = out["totals"]
+    assert t["contributed"]["cents"] == 20800_00 and t["withdrawn_gross"]["cents"] == 5500_00
+    assert t["withdrawn_net"]["cents"] == 5484_50
+    assert t["income_tax"]["cents"] == 45_00 and t["iof"]["cents"] == 50
+    assert t["movements"] == 8 and out["history_since"] == "2025-12-22"
+    assert {m["kind"] for m in out["movements"]} >= {"aplicação", "resgate", "retenção de imposto"}
+    returns = {r["status"]: r for r in out["returns"]}
+    assert len(out["returns"]) == 2
+    active, withdrawn = returns["ativo"], returns["resgatado"]
+    assert active["gross_gain"]["cents"] == 523_46 and active["net_gain"]["cents"] == 101_10
+    assert active["gross_return_pct"] == 5.23 and active["until"] == "2026-11-14"
+    assert withdrawn["gross_gain"]["cents"] == 300_00 and withdrawn["net_return_pct"] == 6.0
+    assert withdrawn["until"] == "2026-08-03"
+    year = tools.investment_transactions({"from": "2026-01-01", "to": "2026-12-31"})
+    assert year["totals"]["contributed"]["cents"] == 17000_00
+    assert "R$ 17.000,00 aplicados" in year["summary"]
+    none = tools.investment_transactions("2025-01")
+    assert none["totals"]["movements"] == 0 and "12 meses" in none["summary"]

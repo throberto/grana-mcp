@@ -23,7 +23,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 
 from grana_mcp import __version__, board, config, context, digest, memory
-from grana_mcp.analytics import consent, queries
+from grana_mcp.analytics import consent, investment_flows, queries
 from grana_mcp.analytics import loans as loan_data
 from grana_mcp.analytics.card_bill import estimate_open_bill
 from grana_mcp.analytics.periods import (
@@ -1246,6 +1246,37 @@ class GranaTools:
             "summary": loan_data.summary(items),
         }
 
+    def investment_transactions(
+        self, period: PeriodArg = "last_12_months", investment: str | None = None
+    ) -> dict[str, Any]:
+        """Investment movements in a period and returns computed from the flow."""
+        p = self._period(period)
+        name = sanitize_text(investment, 64) if investment else None
+        with self._conn() as conn:
+            txs = investment_flows.rows(conn, p.start, p.end, name)
+            returns = investment_flows.returns(conn, self._today())
+            oldest = conn.execute("SELECT MIN(date) FROM investment_transactions").fetchone()[0]
+        if name:
+            needle = name.casefold()
+            returns = [r for r in returns if needle in r["name"].casefold()]
+        totals = investment_flows.totals(txs)
+        return {
+            "period": p.as_dict(),
+            "totals": totals,
+            "by_month": investment_flows.by_month(txs)[-MAX_ROWS:],
+            "returns": returns[:MAX_ROWS],
+            "movements": investment_flows.listing(txs, MAX_ROWS),
+            "movements_omitted": max(len(txs) - MAX_ROWS, 0),
+            "history_since": oldest,
+            "note": "A Open Finance só manda os últimos 12 meses de movimentações; o grana "
+            "guarda o que já leu, então o histórico cresce a cada sync. 'returns' só traz "
+            "títulos de renda fixa com o histórico completo desde a compra: rendimento = "
+            "saldo atual + resgates - aplicações, sem ponderar datas (não é taxa anual). "
+            "'retenção de imposto' é IR descontado em cotas de fundo (come-cotas). "
+            + UNTRUSTED_SHORT,
+            "summary": investment_flows.summary(totals, p.label),
+        }
+
     def household_context(self) -> dict[str, Any]:
         today = self._today()
         cards = self.card_bills()["cards"]
@@ -1780,6 +1811,21 @@ def build_server(
     )
     def loans() -> dict[str, Any]:
         return tools.loans()
+
+    @server.tool(
+        annotations=_RO,
+        description="Movimentações dos investimentos (ex.: 'quanto aportei este ano?', "
+        "'quanto paguei de IR nos resgates?', 'quanto esse CDB rendeu de verdade?'): "
+        "aplicações, resgates bruto e líquido, juros, IR, IOF e taxas por mês e por "
+        "movimentação, e o rendimento calculado pelo fluxo dos títulos de renda fixa com "
+        "histórico completo. period: 'YYYY-MM', 'this_month', 'last_month', "
+        "'last_N_months' ou {from, to} (padrão: last_12_months); investment filtra pelo "
+        "nome. A Open Finance só manda os últimos 12 meses. " + UNTRUSTED_SHORT,
+    )
+    def investment_transactions(
+        period: PeriodArg = "last_12_months", investment: str | None = None
+    ) -> dict[str, Any]:
+        return tools.investment_transactions(period, investment)
 
     @server.tool(
         annotations=_RO,

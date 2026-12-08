@@ -30,7 +30,7 @@ O servidor MCP roda por stdio e **não abre porta de rede**. Mas tudo o que uma 
 
 O `balances` entrega o saldo de cada conta e, nos cartões, o valor em aberto e o limite, com o nome da conta, os 4 últimos dígitos e a instituição (deduzida do código do banco). O saldo é gravado a cada sync da Pluggy; contas importadas por OFX/CSV ficam sem saldo.
 
-O `portfolio` entrega cada posição (até 50): nome do ativo, código, instituição, emissor, quantidade, valor bruto e líquido, IR e IOF provisionados, valor disponível para resgate, taxa contratada, vencimento e fim da carência. O `investment_deadlines` e o `board` repetem nome, emissor, valor e datas das posições que vencem ou saem da carência. Não há dado de pessoa física nesses campos, mas o valor de cada aplicação chega ao modelo. A planilha da B3 é lida no seu computador, sem rede, e só as posições são gravadas.
+O `portfolio` entrega cada posição (até 50): nome do ativo, código, instituição, emissor, quantidade, valor bruto e líquido, IR e IOF provisionados, valor disponível para resgate, taxa contratada, vencimento e fim da carência. O `investment_deadlines` e o `board` repetem nome, emissor, valor e datas das posições que vencem ou saem da carência. Não há dado de pessoa física nesses campos, mas o valor de cada aplicação chega ao modelo. O `investment_transactions` entrega até 50 movimentações (data, nome do ativo, tipo, valores, IR e IOF) e o rendimento por título. A planilha da B3 é lida no seu computador, sem rede, e só as posições são gravadas.
 
 ## Memória da casa
 

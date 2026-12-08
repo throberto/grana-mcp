@@ -9,7 +9,8 @@
       "status": "TOTAL_WITHDRAWAL",
       "amount": 0,
       "balance": 0,
-      "date": "2026-11-14T00:00:00.000Z"
+      "date": "2026-11-14T00:00:00.000Z",
+      "purchaseDate": "2026-02-02T00:00:00.000Z"
     },
     {
       "id": "33333333-3333-4333-8333-000000000004",
@@ -25,7 +26,8 @@
       "rateType": "IPCA",
       "fixedAnnualRate": 6.25,
       "dueDate": "2035-05-15",
-      "date": "2026-11-14"
+      "date": "2026-11-14",
+      "purchaseDate": "0001-01-01T00:00:00.000Z"
     }
   ],
   "next": null

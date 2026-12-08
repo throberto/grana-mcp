@@ -6,7 +6,8 @@ Response shapes follow the documented API (OpenAPI at docs.pluggy.ai):
 ``GET /bills?accountId=`` with ``page``/``totalPages``, ``GET /v2/investments?itemId=``
 with ``next`` cursor query strings, ``GET /identity?itemId=``
 (404 ``IDENTITY_NOT_FOUND`` unless ``identity`` is set), ``GET /items/{id}/resources``
-with ``page``/``totalPages``, ``GET /loans?itemId=`` with ``page``/``totalPages``.
+with ``page``/``totalPages``, ``GET /loans?itemId=`` with ``page``/``totalPages``,
+``GET /investments/{id}/transactions`` with ``page``/``totalPages``.
 """
 
 from __future__ import annotations
@@ -68,6 +69,11 @@ class FakePluggy:
     resources_status: int = 200
     loans: list[dict[str, Any]] = field(default_factory=lambda: [load("loans_page1.json")])
     loans_status: int = 200
+    # investment id -> first page of GET /investments/{id}/transactions
+    investment_transactions: dict[str, dict[str, Any]] = field(
+        default_factory=lambda: load("investment_transactions.json")
+    )
+    investment_transactions_status: int = 200
     # GET /identity body (None -> documented 404 IDENTITY_NOT_FOUND)
     identity: dict[str, Any] | None = None
     identity_status: int = 200
@@ -182,6 +188,18 @@ class FakePluggy:
                 200,
                 content=json.dumps(self.loans[index]).encode(),
                 headers={"content-type": "application/json"},
+            )
+        if path.startswith("/investments/") and path.endswith("/transactions"):
+            if self.investment_transactions_status != 200:
+                status = self.investment_transactions_status
+                return httpx.Response(status, json={"code": status, "message": "x"})
+            if request.url.params.get("page", "1") != "1":
+                return httpx.Response(200, json={"page": 2, "totalPages": 1, "results": []})
+            body = self.investment_transactions.get(path.split("/")[2])
+            if body is None:
+                return httpx.Response(200, json={"page": 1, "totalPages": 1, "results": []})
+            return httpx.Response(
+                200, content=json.dumps(body).encode(), headers={"content-type": "application/json"}
             )
         if path == "/v2/investments":
             if self.investments_status != 200:

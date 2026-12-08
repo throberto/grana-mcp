@@ -11,6 +11,7 @@ Only these HTTP calls exist in this module, on purpose:
 * ``GET  /v2/investments``    investment positions of an item, cursor pagination
 * ``GET  /items/{id}/resources`` products declared for the consent, page pagination
 * ``GET  /loans?itemId=``     credit contracts of an item, page pagination
+* ``GET  /investments/{id}/transactions`` movements of a position, page pagination
 
 There is no code for payments, Pix, transfers, connect tokens, item
 update/refresh/delete or anything else that writes.
@@ -47,6 +48,7 @@ from grana_mcp.providers.base import (
     BillPayment,
     InterestRate,
     Investment,
+    InvestmentTransaction,
     Item,
     Loan,
     LoanPayment,
@@ -72,6 +74,9 @@ RESOURCES_PAGE_SIZE = 500
 MAX_RESOURCE_PAGES = 20
 MAX_BILL_PAGES = 20
 MAX_LOAN_PAGES = 20
+INVESTMENT_TRANSACTIONS_PATH = "/investments/{}/transactions"
+INVESTMENT_TRANSACTIONS_PAGE_SIZE = 500
+MAX_INVESTMENT_TRANSACTION_PAGES = 20
 
 
 class PluggyError(Exception):
@@ -229,6 +234,34 @@ class _RawInvestment(_Raw):
     taxes2: Decimal | None = None
     amountWithdrawal: Decimal | None = None
     issuer: str | None = None
+    purchaseDate: str | None = None
+
+
+class _RawInvestmentExpenses(_Raw):
+    incomeTax: Decimal | None = None
+    iof: Decimal | None = None
+    brokerageFee: Decimal | None = None
+    settlementFee: Decimal | None = None
+    stockExchangeFee: Decimal | None = None
+    clearingFee: Decimal | None = None
+    custodyFee: Decimal | None = None
+    tradingAssetsNoticeFee: Decimal | None = None
+    serviceTax: Decimal | None = None
+    maintenanceFee: Decimal | None = None
+    operatingFee: Decimal | None = None
+    other: Decimal | None = None
+
+
+class _RawInvestmentTransaction(_Raw):
+    id: str
+    date: str
+    type: str
+    movementType: str | None = None
+    description: str | None = None
+    quantity: Decimal | None = None
+    amount: Decimal | None = None
+    netAmount: Decimal | None = None
+    expenses: _RawInvestmentExpenses | None = None
 
 
 class _RawLoanInterestRate(_Raw):
@@ -542,6 +575,69 @@ def normalize_loan(raw: _RawLoan) -> Loan:
     )
 
 
+OUT_TYPES = {"SELL", "TAX", "INTEREST", "AMORTIZATION"}
+FEE_FIELDS = (
+    "brokerageFee",
+    "settlementFee",
+    "stockExchangeFee",
+    "clearingFee",
+    "custodyFee",
+    "tradingAssetsNoticeFee",
+    "serviceTax",
+    "maintenanceFee",
+    "operatingFee",
+)
+
+
+def _abs_cents(value: Decimal | None) -> int:
+    return to_cents(abs(value)) if value is not None else 0
+
+
+def transaction_direction(raw: _RawInvestmentTransaction) -> Literal["in", "out"]:
+    """Money into (``in``) or out of (``out``) the position.
+
+    The Open Finance movement (``ENTRADA``/``SAIDA``), which Pluggy passes in
+    ``description`` for funds, wins over ``type``: fund tax withholdings
+    (come-cotas) arrive as ``BUY`` with ``SAIDA``.
+    """
+    desc = (raw.description or "").strip().upper()
+    if desc in ("ENTRADA", "SAIDA"):
+        return "in" if desc == "ENTRADA" else "out"
+    if raw.movementType in ("CREDIT", "DEBIT"):
+        return "in" if raw.movementType == "CREDIT" else "out"
+    return "out" if raw.type in OUT_TYPES else "in"
+
+
+def normalize_investment_transaction(
+    raw: _RawInvestmentTransaction, inv: _RawInvestment, item_id: str
+) -> InvestmentTransaction:
+    """Pluggy ``amount`` is gross, ``netAmount`` is after income tax and IOF and
+    ``value`` is the unit price (not read). ``other`` is a tax that never overlaps
+    ``incomeTax``, so it is added to it."""
+    exp = raw.expenses or _RawInvestmentExpenses()
+    purchase = _date_or_none(inv.purchaseDate)
+    return InvestmentTransaction(
+        id=raw.id,
+        investment_id=inv.id,
+        item_id=item_id,
+        investment_name=inv.name or inv.code or "",
+        investment_type=inv.type,
+        investment_subtype=inv.subtype,
+        investment_status=inv.status,
+        purchase_date=purchase if purchase and purchase.year > 1900 else None,
+        tx_date=posted_date(raw.date),
+        type=raw.type,
+        direction=transaction_direction(raw),
+        description=raw.description,
+        quantity=float(raw.quantity) if raw.quantity is not None else None,
+        amount_cents=_abs_cents(raw.amount),
+        net_cents=_abs_cents(raw.netAmount) if raw.netAmount is not None else None,
+        income_tax_cents=_abs_cents(exp.incomeTax) + _abs_cents(exp.other),
+        iof_cents=_abs_cents(exp.iof),
+        fees_cents=sum(_abs_cents(getattr(exp, f)) for f in FEE_FIELDS),
+    )
+
+
 def document_digits(doc: _RawDocument | str | None) -> str | None:
     """Digits of a CPF (11) or CNPJ (14). Masked or malformed values give None."""
     if doc is None:
@@ -836,12 +932,8 @@ class PluggyClient:
         log.info("account %s: %d bills", account.id, len(bills))
         return bills
 
-    def list_investments(self, item_id: str) -> list[Investment]:
-        """Positions of an item (``GET /v2/investments``, cursor pagination).
-
-        Positions that were fully withdrawn (``TOTAL_WITHDRAWAL``) are skipped.
-        """
-        out: list[Investment] = []
+    def _raw_investments(self, item_id: str) -> list[_RawInvestment]:
+        out: list[_RawInvestment] = []
         url: str = INVESTMENTS_PATH
         query: dict[str, str] | None = {"itemId": item_id}
         seen: set[str] = set()
@@ -849,10 +941,7 @@ class PluggyClient:
             body = self._get(url, params=query)
             if not isinstance(body, dict):
                 raise PluggyError("unexpected /v2/investments response shape")
-            for r in body.get("results") or []:
-                raw = _RawInvestment.model_validate(r)
-                if raw.status != "TOTAL_WITHDRAWAL":
-                    out.append(normalize_investment(raw))
+            out.extend(_RawInvestment.model_validate(r) for r in body.get("results") or [])
             nxt = body.get("next")
             if not nxt:
                 break
@@ -860,8 +949,51 @@ class PluggyClient:
             if url in seen:
                 raise PluggyError("Pluggy repeated a pagination cursor; stopping")
             seen.add(url)
+        return out
+
+    def list_investments(self, item_id: str) -> list[Investment]:
+        """Positions of an item (``GET /v2/investments``, cursor pagination).
+
+        Positions that were fully withdrawn (``TOTAL_WITHDRAWAL``) are skipped.
+        """
+        out = [
+            normalize_investment(raw)
+            for raw in self._raw_investments(item_id)
+            if raw.status != "TOTAL_WITHDRAWAL"
+        ]
         log.info("item %s: %d investments", item_id, len(out))
         return out
+
+    def list_investment_transactions(self, item_id: str) -> list[InvestmentTransaction]:
+        """Movements of every position of an item, withdrawn ones included
+        (``GET /investments/{id}/transactions``). ``/v2`` rejects ``pageSize``."""
+        out: dict[str, InvestmentTransaction] = {}
+        for inv in self._raw_investments(item_id):
+            path = INVESTMENT_TRANSACTIONS_PATH.format(inv.id)
+            page = 1
+            while True:
+                params = {"pageSize": str(INVESTMENT_TRANSACTIONS_PAGE_SIZE)}
+                if page > 1:
+                    params["page"] = str(page)
+                body = self._get(path, params=params)
+                if not isinstance(body, dict):
+                    raise PluggyError("unexpected investment transactions response shape")
+                before = len(out)
+                for r in body.get("results") or []:
+                    tx = normalize_investment_transaction(
+                        _RawInvestmentTransaction.model_validate(r), inv, item_id
+                    )
+                    out[tx.id] = tx
+                total_pages = int(body.get("totalPages") or 1)
+                if (
+                    page >= total_pages
+                    or page >= MAX_INVESTMENT_TRANSACTION_PAGES
+                    or len(out) == before
+                ):
+                    break
+                page += 1
+        log.info("item %s: %d investment transactions", item_id, len(out))
+        return list(out.values())
 
     def list_resources(self, item_id: str) -> list[Resource]:
         """Products the institution declared for the consent (``GET /items/{id}/resources``).
