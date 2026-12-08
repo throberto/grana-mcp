@@ -154,6 +154,7 @@ def test_only_get_and_post_auth_go_over_the_wire() -> None:
         for account in c.list_accounts(ITEM_ID):
             list(c.list_transactions(account, FROM))
         c.list_investments(ITEM_ID)
+        c.list_resources(ITEM_ID)
     for method, path in fake.paths():
         assert method == "GET" or (method, path) == ("POST", "/auth"), (method, path)
 
@@ -169,6 +170,7 @@ def test_client_exposes_no_write_methods() -> None:
         "list_transactions",
         "list_bills",
         "list_investments",
+        "list_resources",
         "get_identity_document",
     }
 
@@ -239,6 +241,31 @@ def test_investments_error_is_raised() -> None:
     fake = FakePluggy(investments_status=500)
     with fake.client() as c, pytest.raises(PluggyError):
         c.list_investments(ITEM_ID)
+
+
+# --- consent resources ---
+
+
+def test_resources_follow_pages() -> None:
+    fake = FakePluggy()
+    with fake.client() as c:
+        found = c.list_resources(ITEM_ID)
+        item = c.get_item(ITEM_ID)
+    assert [(r.type, r.status) for r in found] == [
+        ("ACCOUNT", "AVAILABLE"),
+        ("CREDIT_CARD_ACCOUNT", "PENDING_AUTHORISATION"),
+        ("TREASURE_TITLE", "UNAVAILABLE"),
+        ("LOAN", "AVAILABLE"),
+    ]
+    calls = [r for r in fake.requests if r.url.path.endswith("/resources")]
+    assert [r.url.params["page"] for r in calls] == ["1", "2"]
+    assert item.resources_collected_at is not None
+
+
+def test_resources_error_is_raised() -> None:
+    fake = FakePluggy(resources_status=404)
+    with fake.client() as c, pytest.raises(PluggyError):
+        c.list_resources(ITEM_ID)
 
 
 def test_institution_from_transfer_number() -> None:

@@ -32,7 +32,7 @@ Cada campo das especificações é marcado como obrigatório, opcional ou condic
 | [`loans`](https://github.com/OpenBanking-Brasil/openapi/tree/main/swagger-apis/loans), [`financings`](https://github.com/OpenBanking-Brasil/openapi/tree/main/swagger-apis/financings) | Empréstimos e financiamentos: saldo devedor, parcelas, CET | `/loans` (ainda não usado) |
 | [`unarranged-accounts-overdraft`](https://github.com/OpenBanking-Brasil/openapi/tree/main/swagger-apis/unarranged-accounts-overdraft), [`invoice-financings`](https://github.com/OpenBanking-Brasil/openapi/tree/main/swagger-apis/invoice-financings) | Cheque especial e antecipação de recebíveis | `/loans` (ainda não usado) |
 | [`customers`](https://github.com/OpenBanking-Brasil/openapi/tree/main/swagger-apis/customers) | Dados cadastrais do titular | `/identity` (só o documento é lido) |
-| [`resources`](https://github.com/OpenBanking-Brasil/openapi/tree/main/swagger-apis/resources) | Recursos (contas, cartões, contratos) cobertos pelo consentimento | `/items/{id}` |
+| [`resources`](https://github.com/OpenBanking-Brasil/openapi/tree/main/swagger-apis/resources) | Recursos (contas, cartões, contratos, investimentos) cobertos pelo consentimento, com status | `/items/{id}/resources` (mostrado no `status`) |
 | [`exchanges`](https://github.com/OpenBanking-Brasil/openapi/tree/main/swagger-apis/exchanges) | Operações de câmbio | não usado |
 
 ## Campos já conferidos
@@ -49,6 +49,19 @@ Cada campo das especificações é marcado como obrigatório, opcional ou condic
 | `CreditCardAccountsTransaction.billId`: fatura onde a transação consta, só para fatura fechada | `creditCardMetadata.billId` | Não | `credit-cards/2.4.0-beta.2.yml` | Preenchido nas transações de faturas fechadas (mesmo id do `/bills`) e vazio na fatura aberta. Usado para separar a fatura aberta |
 | `CreditCardAccountsTransaction.payeeMCC`: código da categoria do estabelecimento (MCC) | `creditCardMetadata.payeeMCC` | Não | `credit-cards/2.3.1.yml` e `2.4.0-beta.2.yml` | Preenchido em quase todas as compras de um cartão. Usado para categorizar (tabela do Banco Central em `rules/mcc_br.toml`) |
 | `CreditCardAccountsTransaction.billPostDate`: data em que a transação entrou na fatura (`0001-01-01` se ainda não entrou) | `creditCardMetadata.billPostDate` | Sim (`required`); a data fictícia só é definida na 2.4.0-beta.2 | `credit-cards/2.4.0-beta.2.yml` | Preenchido; não usado |
+
+## O que cada banco libera (API Resources)
+
+A API `resources` (`resources/3.0.0.yml`) lista cada produto coberto pelo consentimento com um `type` e um `status`. O `status` do grana mostra isso por conexão, agrupado por produto:
+
+| `status` | No grana | O que quer dizer |
+|---|---|---|
+| `AVAILABLE` | disponível | Liberado e com consentimento autorizado |
+| `UNAVAILABLE` | indisponível | Não está mais disponível, por exemplo conta encerrada. Títulos já resgatados costumam aparecer assim |
+| `TEMPORARILY_UNAVAILABLE` | temporariamente indisponível | Bloqueio temporário na instituição, por exemplo suspeita de fraude. Gera aviso |
+| `PENDING_AUTHORISATION` | aguardando autorização | Falta uma aprovação no banco, por exemplo conta com mais de um titular. Gera aviso |
+
+Os tipos `LOAN`, `FINANCING`, `UNARRANGED_ACCOUNT_OVERDRAFT`, `INVOICE_FINANCING` e `EXCHANGE` aparecem marcados como "o grana não lê", porque o grana ainda não busca empréstimos, financiamentos nem câmbio. Numa conexão Meu Pluggy real, a lista veio preenchida embora o conector apareça com `isOpenFinance = false`.
 
 ## Parcelas e fatura aberta: especificação × Pluggy × o que chega
 

@@ -10,6 +10,7 @@ import os
 import re
 import secrets
 import sqlite3
+from collections import Counter
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
@@ -18,9 +19,9 @@ from pathlib import Path
 from typing import Literal
 
 from grana_mcp.config import ensure_private_dir
-from grana_mcp.providers.base import Account, Bill, Investment, Item, Transaction
+from grana_mcp.providers.base import Account, Bill, Investment, Item, Resource, Transaction
 
-LATEST_VERSION = 25  # bump together with a new store/migrations/NNNN_*.sql
+LATEST_VERSION = 26  # bump together with a new store/migrations/NNNN_*.sql
 _MIGRATION_RE = re.compile(r"^(\d{4})_[a-z0-9_]+\.sql$")
 
 # Provider-owned transaction columns. Re-syncs overwrite only these; columns
@@ -156,13 +157,24 @@ class Store:
 
     def upsert_item(self, profile_id: str, item: Item) -> None:
         consent = item.consent_expires_at.isoformat() if item.consent_expires_at else None
+        collected = item.resources_collected_at.isoformat() if item.resources_collected_at else None
         self.conn.execute(
-            "INSERT INTO items (id, profile_id, connector_name, consent_expires_at, status) "
-            "VALUES (?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET "
+            "INSERT INTO items (id, profile_id, connector_name, consent_expires_at, status, "
+            "resources_collected_at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET "
             "profile_id = excluded.profile_id, connector_name = excluded.connector_name, "
-            "consent_expires_at = excluded.consent_expires_at, status = excluded.status",
-            (item.id, profile_id, item.connector_name, consent, item.status),
+            "consent_expires_at = excluded.consent_expires_at, status = excluded.status, "
+            "resources_collected_at = excluded.resources_collected_at",
+            (item.id, profile_id, item.connector_name, consent, item.status, collected),
         )
+
+    def replace_item_resources(self, item_id: str, found: Iterable[Resource]) -> int:
+        counts = Counter((r.type, r.status) for r in found)
+        self.conn.execute("DELETE FROM item_resources WHERE item_id = ?", (item_id,))
+        self.conn.executemany(
+            "INSERT INTO item_resources (item_id, type, status, n) VALUES (?, ?, ?, ?)",
+            [(item_id, t, s, n) for (t, s), n in counts.items()],
+        )
+        return sum(counts.values())
 
     def mark_item_synced(self, item_id: str) -> None:
         self.conn.execute("UPDATE items SET last_synced_at = ? WHERE id = ?", (now_utc(), item_id))

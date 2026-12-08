@@ -28,6 +28,21 @@ class Item:
     status: str | None
     consent_expires_at: datetime | None
     last_updated_at: datetime | None
+    resources_collected_at: datetime | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class Resource:
+    """A product the institution declared for the consent (Open Finance Resources API).
+
+    ``type``: ACCOUNT, CREDIT_CARD_ACCOUNT, LOAN, FINANCING, UNARRANGED_ACCOUNT_OVERDRAFT,
+    INVOICE_FINANCING, BANK_FIXED_INCOME, CREDIT_FIXED_INCOME, VARIABLE_INCOME,
+    TREASURE_TITLE, FUND, EXCHANGE. ``status``: AVAILABLE, UNAVAILABLE,
+    TEMPORARILY_UNAVAILABLE, PENDING_AUTHORISATION.
+    """
+
+    type: str
+    status: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -149,6 +164,8 @@ class Provider(Protocol):
     def list_bills(self, account: Account) -> list[Bill]: ...
 
     def list_investments(self, item_id: str) -> list[Investment]: ...
+
+    def list_resources(self, item_id: str) -> list[Resource]: ...
 
     def get_identity_document(self, item_id: str) -> str | None:
         """Digits of the item holder's CPF/CNPJ, or None when unavailable. Kept in

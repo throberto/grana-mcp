@@ -34,6 +34,7 @@ class SyncResult:
     bills_updated: int = 0
     identities_learned: int = 0
     investments: int = 0
+    resources: int = 0
     dedupe: DedupeResult | None = None
     warnings: list[str] = field(default_factory=list)
 
@@ -76,6 +77,22 @@ def _sync_investments(
     if lapsed and not investments:
         return
     result.investments += store.replace_investments(profile.id, "pluggy", item_id, investments)
+
+
+def _sync_resources(
+    store: Store, provider: Provider, item_id: str, lapsed: bool, result: SyncResult
+) -> None:
+    """What the institution shares under the consent. Optional, like bills."""
+    try:
+        found = provider.list_resources(item_id)
+    except PluggyError as exc:
+        if exc.status in (401, 403, 429) or exc.status is None or exc.status >= 500:
+            raise
+        result.warnings.append(f"item {item_id}: resources unavailable ({exc.status})")
+        return
+    if lapsed and not found:
+        return
+    result.resources += store.replace_item_resources(item_id, found)
 
 
 def _learn_identity(
@@ -188,6 +205,7 @@ def sync_profile(
                 if account.kind == "credit_card":
                     _sync_bills(store, provider, account, result)
             _sync_investments(store, provider, profile, item_id, consent_lapsed, result)
+            _sync_resources(store, provider, item_id, consent_lapsed, result)
             if identity:
                 _learn_identity(store, provider, profile, item_id, result)
             store.mark_item_synced(item_id)

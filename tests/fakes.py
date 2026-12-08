@@ -5,7 +5,8 @@ Response shapes follow the documented API (OpenAPI at docs.pluggy.ai):
 ``GET /v2/transactions?accountId=`` with ``next`` cursor query strings,
 ``GET /bills?accountId=`` with ``page``/``totalPages``, ``GET /v2/investments?itemId=``
 with ``next`` cursor query strings, ``GET /identity?itemId=``
-(404 ``IDENTITY_NOT_FOUND`` unless ``identity`` is set).
+(404 ``IDENTITY_NOT_FOUND`` unless ``identity`` is set), ``GET /items/{id}/resources``
+with ``page``/``totalPages``.
 """
 
 from __future__ import annotations
@@ -61,6 +62,10 @@ class FakePluggy:
         }
     )
     investments_status: int = 200
+    resources: list[dict[str, Any]] = field(
+        default_factory=lambda: [load("resources_page1.json"), load("resources_page2.json")]
+    )
+    resources_status: int = 200
     # GET /identity body (None -> documented 404 IDENTITY_NOT_FOUND)
     identity: dict[str, Any] | None = None
     identity_status: int = 200
@@ -98,6 +103,17 @@ class FakePluggy:
         if request.method != "GET" or key not in self.issued_keys or key in self.expired_keys:
             return httpx.Response(401, json={"code": 401, "message": "Unauthorized"})
 
+        if path == f"/items/{self.item['id']}/resources":
+            if self.resources_status != 200:
+                return httpx.Response(
+                    self.resources_status, json={"code": self.resources_status, "message": "x"}
+                )
+            index = int(request.url.params.get("page", "1")) - 1
+            if index >= len(self.resources):
+                return httpx.Response(
+                    200, json={"page": index + 1, "total": 0, "totalPages": 0, "results": []}
+                )
+            return httpx.Response(200, json=self.resources[index])
         if path == f"/items/{self.item['id']}":
             return httpx.Response(200, json=self.item)
         if path.startswith("/items/"):
