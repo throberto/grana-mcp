@@ -180,6 +180,11 @@ def _anomaly_lines(d: dict[str, Any]) -> list[str]:
         for c in d.get("cash_alerts", [])
     ]
     lines += [
+        f"- {a['person']} deve {a['balance']['brl']} dos cartões; a fatura de "
+        f"{_ddmm(a['overdue_since'])} venceu e não aparece devolvida (veja o acerto dos cartões)."
+        for a in d.get("settlement_alerts", [])
+    ]
+    lines += [
         f"- {a['category']}: {format_brl(a['month_to_date_cents'])} no mês até "
         f"{_ddmm(d['as_of'])}; média de {format_brl(a['average_cents'])} até o mesmo dia "
         f"nos {BASELINE_MONTHS} meses anteriores."
@@ -265,6 +270,7 @@ def summary(d: dict[str, Any]) -> str:
         + len(d["recurring_alerts"])
         + len(d["budget_alerts"])
         + len(d.get("cash_alerts", []))
+        + len(d.get("settlement_alerts", []))
     )
     if n_alerts:
         parts.append(f"{n_alerts} alerta(s) fora do padrão")

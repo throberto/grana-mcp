@@ -44,9 +44,17 @@ A descrição de uma transação (por exemplo, a mensagem de um Pix) é escrita 
 - nunca coloca esse texto dentro das instruções das ferramentas;
 - avisa o modelo, na descrição de cada ferramenta, que `description`/`merchant` são dados não confiáveis.
 
-## A única ferramenta que grava
+## Ferramentas que gravam
 
-`set_category_rule` grava uma regra de categoria **no banco local** e recategoriza o histórico. Ela não acessa a rede.
+Nenhuma acessa a rede; todas gravam só **no banco local**:
+
+- `set_category_rule` grava uma regra de categoria e recategoriza o histórico;
+- `set_budget`, `set_goal`, `post_notice` e as de remoção editam o painel; `remember` e `forget`, a memória da casa;
+- `settle_card` registra uma devolução do cartão adicional e `split_card_purchase` passa uma compra (ou parte dela) para outra pessoa no acerto dos cartões. Nenhuma das duas move dinheiro.
+
+## Acerto dos cartões
+
+O `card_settlement` entrega, por pessoa que usa um cartão do titular, o valor de cada fatura fechada, as devoluções (data, valor e como foram reconhecidas) e até 50 compras da última fatura (id, data, estabelecimento e valor). A devolução pelo documento compara o hash do CPF da contraparte com os documentos cadastrados da casa; o CPF não é gravado nem enviado.
 
 ## Apagar tudo
 

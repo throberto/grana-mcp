@@ -31,7 +31,7 @@ def test_existing_db_permissions_are_tightened() -> None:
 
 def test_migrations_create_all_tables_and_are_idempotent() -> None:
     conn = db.connect(config.db_path())
-    assert db.schema_version(conn) == db.LATEST_VERSION == 28
+    assert db.schema_version(conn) == db.LATEST_VERSION == 29
     tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
     assert tables >= {
         "schema_version",
@@ -60,8 +60,8 @@ def test_migrations_create_all_tables_and_are_idempotent() -> None:
     assert not tables & removed  # this fork keeps only finances
     conn.close()
     conn = db.connect(config.db_path())
-    assert db.migrate(conn) == 28
-    assert conn.execute("SELECT COUNT(*) FROM schema_version").fetchone()[0] == 28
+    assert db.migrate(conn) == 29
+    assert conn.execute("SELECT COUNT(*) FROM schema_version").fetchone()[0] == 29
 
 
 def test_salt_is_private_and_stable() -> None:
