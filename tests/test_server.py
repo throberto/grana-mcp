@@ -510,6 +510,7 @@ def test_mcp_registration(conn: sqlite3.Connection) -> None:
         "portfolio",
         "investment_deadlines",
         "balances",
+        "cash_forecast",
         "weekly_digest",
         "loans",
         "investment_transactions",

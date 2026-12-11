@@ -69,6 +69,7 @@ uv tool install git+https://github.com/throberto/grana-mcp@main   # atualize com
 | `balances` | Saldo de cada conta no último sync e, nos cartões, valor em aberto, limite e limite disponível |
 | `portfolio` | Carteira de investimentos por tipo, instituição, emissor, perfil ou origem: valor bruto e líquido, IR e IOF provisionados, disponível para resgate, taxa contratada, vencimento e fim da carência |
 | `investment_transactions` | Movimentações dos investimentos: aplicações, resgates bruto e líquido, IR e IOF por mês, e quanto cada título de renda fixa rendeu pelo fluxo ("quanto aportei este ano?", "quanto paguei de IR nos resgates?"). A Open Finance só manda 12 meses; o grana guarda o histórico a cada sync |
+| `cash_forecast` | Projeção de caixa por pessoa (PF e PJ separadas): saldo de hoje, receitas esperadas, recorrentes debitadas em conta, faturas a vencer e o que falta dos orçamentos, com o saldo no fim do mês com e sem as receitas esperadas e o dia do ponto mais baixo ("quanto vai sobrar até o fim do mês?"). Também lista os compromissos dos próximos meses (parcelas de cartão pelo dono do cartão, financiamentos e recorrentes) e quando cada um termina (veja [Projeção de caixa](#projeção-de-caixa)) |
 | `loans` | Empréstimos, financiamentos e cheque especial: saldo devedor, parcelas pagas e restantes, CET, taxas, sistema de amortização e últimos pagamentos ("quanto falta pagar do financiamento?") |
 | `investment_deadlines` | O que vence ou sai da carência nos próximos N dias (padrão 60). O `board` mostra os próximos 30 dias |
 | `board` | Painel da casa: gasto do mês, orçamentos, objetivos, avisos, faturas que vencem nos próximos 10 dias (com o que falta pagar) e vencimentos de investimentos |
@@ -80,6 +81,26 @@ uv tool install git+https://github.com/throberto/grana-mcp@main   # atualize com
 
 Prompt pronto: `relatorio_mensal` ("faz o relatório de outubro").
 
+## Projeção de caixa
+
+O orçamento (`set_budget`) é uma **meta**: quanto você quer gastar. A projeção (`cash_forecast`) é uma **previsão**: com o que você tem hoje e o que deve entrar e sair, quanto sobra até a data (padrão: fim do mês; até 45 dias à frente).
+
+```
+saldo atual das contas (sem investimentos)
++ receitas recorrentes esperadas (salário, pró-labore, aluguel recebido)
+− despesas recorrentes debitadas em conta que ainda não saíram
+− faturas de cartão que vencem até a data (fechadas: o que falta pagar; aberta: a estimativa)
+− o que falta gastar de cada orçamento do mês (quando houver)
+= saldo projetado
+```
+
+- **Por pessoa.** Com mais de uma pessoa (ex.: PF e PJ), cada uma tem a sua projeção. Uma transferência entre pessoas da casa (o pró-labore da PJ para a PF) é entrada para uma e saída para a outra; na visão consolidada (`consolidated=true`) ela some.
+- **Pior caso.** O saldo final vem com e sem as receitas esperadas. Receitas irregulares não viram previsão; uma receita que passou da data sem entrar vira aviso.
+- **Cartão.** Assinatura cobrada no cartão sai do caixa na fatura, não no dia da cobrança.
+- **Avisos.** Conta sem saldo (OFX/CSV) e saldo com mais de 2 dias aparecem como aviso. Sem orçamento, a projeção não estima gastos variáveis e diz isso.
+
+Os **compromissos** dos próximos meses (padrão 6, `months` até 12) somam, por pessoa, as parcelas de cartão (pelo dono do cartão adicional), as parcelas de financiamento (mediana dos últimos pagamentos) e as recorrentes (estimativa, sem data de fim), e dizem quando cada um termina ("a partir de 2027-04, R$ X/mês a menos").
+
 ## Resumo semanal
 
 O `grana-mcp digest` imprime, em Markdown, o mesmo resumo da ferramenta `weekly_digest`:
@@ -88,7 +109,8 @@ O `grana-mcp digest` imprime, em Markdown, o mesmo resumo da ferramenta `weekly_
 - investimentos que vencem ou saem da carência;
 - gasto dos últimos 7 dias, comparado com a média semanal das 8 semanas anteriores;
 - o que saiu do padrão: categorias com gasto no mês bem acima do normal (pelo menos 50% e R$ 150 a mais que a média dos 3 meses anteriores até o mesmo dia), cobranças recorrentes novas ou com preço novo e orçamentos a partir de 80%;
-- último sync, conexões com erro e autorizações perto de expirar.
+- último sync, conexões com erro e autorizações perto de expirar;
+- uma linha quando a projeção de caixa de alguém fica negativa antes do fim do mês.
 
 ```bash
 grana-mcp digest                            # próximos 14 dias (--days de 7 a 31)

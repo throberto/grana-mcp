@@ -174,6 +174,12 @@ def _bill_lines(d: dict[str, Any]) -> list[str]:
 
 def _anomaly_lines(d: dict[str, Any]) -> list[str]:
     lines = [
+        f"- Saldo de {c['person']} deve ficar negativo em {_ddmm(c['first_negative'])}, "
+        f"chegando a {c['lowest']['brl']} em {_ddmm(c['lowest']['date'])} (contando "
+        "faturas, recorrentes e receitas esperadas; veja a projeção de caixa)."
+        for c in d.get("cash_alerts", [])
+    ]
+    lines += [
         f"- {a['category']}: {format_brl(a['month_to_date_cents'])} no mês até "
         f"{_ddmm(d['as_of'])}; média de {format_brl(a['average_cents'])} até o mesmo dia "
         f"nos {BASELINE_MONTHS} meses anteriores."
@@ -254,7 +260,12 @@ def summary(d: dict[str, Any]) -> str:
         )
     if d["investment_deadlines"]:
         parts.append(f"{len(d['investment_deadlines'])} vencimento(s) ou fim de carência")
-    n_alerts = len(d["category_alerts"]) + len(d["recurring_alerts"]) + len(d["budget_alerts"])
+    n_alerts = (
+        len(d["category_alerts"])
+        + len(d["recurring_alerts"])
+        + len(d["budget_alerts"])
+        + len(d.get("cash_alerts", []))
+    )
     if n_alerts:
         parts.append(f"{n_alerts} alerta(s) fora do padrão")
     if d["sync"]["warnings"]:

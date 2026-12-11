@@ -204,6 +204,7 @@ class BudgetStatus:
     limit_cents: int
     spent_cents: int
     note: str | None
+    person_id: str | None = None
 
     @property
     def pct(self) -> float:
@@ -229,7 +230,7 @@ def budgets(conn: sqlite3.Connection, today: date) -> list[BudgetStatus]:
             for level in ("subcategory", "category")
             for b in queries.spending_by(conn, period, today, level, filters)
         }
-        out.append(BudgetStatus(r[0], r[2], int(r[3]), spent.get(str(r[0]).lower(), 0), r[4]))
+        out.append(BudgetStatus(r[0], r[2], int(r[3]), spent.get(str(r[0]).lower(), 0), r[4], r[1]))
     return out
 
 
