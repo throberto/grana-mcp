@@ -389,7 +389,7 @@ def cash_forecast(
 # --- commitments ---
 
 
-def _card_installments(
+def card_installments(
     conn: sqlite3.Connection, today: date, person: str | None
 ) -> list[tuple[str | None, Commitment]]:
     out: list[tuple[str | None, Commitment]] = []
@@ -512,7 +512,7 @@ def commitments(
     when ``consolidated`` (transfers between people of the household left out)."""
     keys = month_keys(today, months)
     scope = None if consolidated else person
-    raw = _card_installments(conn, today, scope) + _loans(conn, today, keys, scope)
+    raw = card_installments(conn, today, scope) + _loans(conn, today, keys, scope)
     grouped: dict[str | None, list[Commitment]] = defaultdict(list)
     for who, c in raw:
         c.by_month = {k: v for k, v in c.by_month.items() if k in keys}

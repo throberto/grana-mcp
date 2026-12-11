@@ -31,7 +31,7 @@ from grana_mcp.providers.base import (
     Transaction,
 )
 
-LATEST_VERSION = 28  # bump together with a new store/migrations/NNNN_*.sql
+LATEST_VERSION = 29  # bump together with a new store/migrations/NNNN_*.sql
 _MIGRATION_RE = re.compile(r"^(\d{4})_[a-z0-9_]+\.sql$")
 
 # Provider-owned transaction columns. Re-syncs overwrite only these; columns
