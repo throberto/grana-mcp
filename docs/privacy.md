@@ -23,7 +23,7 @@ O servidor MCP roda por stdio e **não abre porta de rede**. Mas tudo o que uma 
 - **Itens individuais** só pelo `find_transactions` (no máximo 50 linhas, exige um filtro) e pelo `excluded_items` (no máximo 50).
 - **Pessoas de fora da casa** são mascaradas como `PIX → pessoa física`. Isso vale para nomes em Pix, TED e para MEIs com nome de pessoa.
 - **Documentos** (CPF/CNPJ) nunca saem, nem em hash.
-- **Recorrências** não listam Pix para pessoa física.
+- **Recorrências** não listam Pix para pessoa física. Na projeção de caixa (`cash_forecast`), um Pix recorrente de ou para pessoa física entra só como "PIX de pessoa física" / "PIX → pessoa física", sem nome; transferências entre pessoas da casa aparecem com o nome cadastrado da pessoa.
 - O **nome e o final do número das suas contas** aparecem (ex.: `Nubank ****90-5`), para você saber de qual conta é cada valor.
 
 ## Investimentos

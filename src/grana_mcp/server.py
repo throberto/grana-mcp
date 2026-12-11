@@ -23,7 +23,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 
 from grana_mcp import __version__, board, config, context, digest, memory
-from grana_mcp.analytics import consent, investment_flows, queries
+from grana_mcp.analytics import consent, forecast, investment_flows, queries
 from grana_mcp.analytics import loans as loan_data
 from grana_mcp.analytics.card_bill import estimate_open_bill
 from grana_mcp.analytics.periods import (
@@ -1157,6 +1157,15 @@ class GranaTools:
             for c in self.card_bills()["cards"]
             if (e := c["open_bill_estimate"])["estimated"]
         ]
+        data["cash_alerts"] = [
+            {
+                "person": f["person"],
+                "first_negative": w["first_negative"],
+                "lowest": w["lowest"],
+            }
+            for f in self.cash_forecast(months=1)["forecasts"]
+            if f["accounts_with_balance"] and (w := f["with_income"]) and w["first_negative"]
+        ]
         data["text"] = digest.render(data)
         data["note"] = UNTRUSTED_SHORT
         data["summary"] = digest.summary(data)
@@ -1244,6 +1253,159 @@ class GranaTools:
             "informado pela instituição. 'recent_installment' é a mediana dos últimos "
             "pagamentos, não a próxima parcela. Taxas e CET são os contratados. " + UNTRUSTED_SHORT,
             "summary": loan_data.summary(items),
+        }
+
+    def cash_forecast(
+        self,
+        until: str | None = None,
+        person: str | None = None,
+        consolidated: bool = False,
+        months: int = forecast.DEFAULT_MONTHS,
+    ) -> dict[str, Any]:
+        """Balance forecast up to ``until`` and the commitments of the next months."""
+        today = self._today()
+        end = forecast.end_of_month(today)
+        if until:
+            try:
+                end = date.fromisoformat(until.strip())
+            except ValueError:
+                raise ToolError("until deve ser AAAA-MM-DD.") from None
+            if not today <= end <= today + timedelta(days=forecast.MAX_DAYS):
+                raise ToolError(f"until deve estar entre hoje e {forecast.MAX_DAYS} dias à frente.")
+        months = max(1, min(int(months), forecast.MAX_MONTHS))
+        with self._conn() as conn:
+            if consolidated:
+                who: list[tuple[str | None, str]] = [(None, "Casa (consolidado)")]
+            elif person:
+                found = forecast.find_person(conn, sanitize_text(person, 64) or "")
+                if found is None:
+                    raise ToolError(f"Pessoa '{sanitize_text(person, 32)}' não encontrada.")
+                who = [found]
+            else:
+                who = list(forecast.people(conn))
+            results = [forecast.cash_forecast(conn, today, end, k, n) for k, n in who]
+            names = dict(forecast.people(conn))
+            for r in conn.execute("SELECT id, display_name FROM people"):
+                names.setdefault(r[0], sanitize_text(r[1], 40) or r[0])
+            plans = forecast.commitments(
+                conn, today, months, who[0][0] if person else None, consolidated
+            )
+        keys = forecast.month_keys(today, months)
+        out_forecasts = [self._forecast_dict(f) for f in results]
+        out_commitments = [
+            self._commitments_dict(names.get(k, k) if k else "Casa (consolidado)", items, keys)
+            for k, items in sorted(plans.items(), key=lambda kv: str(kv[0]))
+        ]
+        summary = " ".join(f["summary"] for f in out_forecasts) or "Nenhuma conta encontrada."
+        return {
+            "as_of": today.isoformat(),
+            "until": end.isoformat(),
+            "forecasts": out_forecasts,
+            "commitments": out_commitments,
+            "note": "Previsão, não orçamento: parte do saldo das contas (sem investimentos) e "
+            "soma receitas e despesas recorrentes detectadas, faturas de cartão e, quando há "
+            "orçamento, o que falta gastar dele. 'with_income' conta as receitas esperadas; "
+            "'without_income' é o pior caso. Compromissos começam no mês que vem; "
+            "recorrentes não têm data de fim e são estimativa. Parcelas de financiamento "
+            "SAC caem a cada mês e usam a mediana dos últimos pagamentos. " + UNTRUSTED_SHORT,
+            "summary": summary,
+        }
+
+    @staticmethod
+    def _forecast_dict(f: forecast.Forecast) -> dict[str, Any]:
+        def walk(w: forecast.Walk | None) -> dict[str, Any] | None:
+            if w is None:
+                return None
+            return {
+                "end": money(w.end_cents),
+                "lowest": {"date": w.lowest_date.isoformat(), **money(w.lowest_cents)},
+                "first_negative": w.first_negative.isoformat() if w.first_negative else None,
+            }
+
+        def lines(kinds: set[str]) -> list[dict[str, Any]]:
+            return [
+                {
+                    "date": e.when.isoformat(),
+                    "label": e.label,
+                    "amount": money(abs(e.cents)),
+                    "kind": e.kind,
+                    "estimate": e.estimate,
+                }
+                for e in f.events
+                if e.kind in kinds
+            ][:MAX_ROWS]
+
+        variable = sum(-e.cents for e in f.events if e.kind == forecast.VARIABLE)
+        w, wo = f.with_income, f.without_income
+        text = f"{f.name}: saldo de {format_brl(f.start_cents)} hoje"
+        if w and wo:
+            text += f"; em {forecast.ddmm(f.until)}, {format_brl(w.end_cents)}"
+            if wo.end_cents != w.end_cents:
+                text += f" ({format_brl(wo.end_cents)} sem as receitas esperadas)"
+            if w.lowest_cents < min(f.start_cents, w.end_cents):
+                text += (
+                    f"; ponto mais baixo de {format_brl(w.lowest_cents)} em "
+                    f"{forecast.ddmm(w.lowest_date)}"
+                )
+            if w.first_negative:
+                text += f"; fica negativo em {forecast.ddmm(w.first_negative)}"
+        return {
+            "person": f.name,
+            "starting_balance": money(f.start_cents),
+            "balance_as_of": f.balance_as_of,
+            "accounts": f.n_accounts,
+            "accounts_with_balance": f.n_with_balance,
+            "expected_income": lines({forecast.INCOME}),
+            "recurring": lines({forecast.RECURRING}),
+            "bills": lines({forecast.BILL, forecast.OPEN_BILL}),
+            "variable_spending": money(variable) if variable else None,
+            "with_income": walk(w),
+            "without_income": walk(wo),
+            "warnings": f.warnings,
+            "summary": text + ".",
+        }
+
+    @staticmethod
+    def _commitments_dict(
+        name: str, items: list[forecast.Commitment], months: list[str]
+    ) -> dict[str, Any]:
+        by_month: list[dict[str, Any]] = []
+        for m in months:
+            kinds: dict[str, int] = {}
+            for c in items:
+                if c.by_month.get(m):
+                    kinds[c.kind] = kinds.get(c.kind, 0) + c.by_month[m]
+            by_month.append(
+                {
+                    "month": m,
+                    "total": money(sum(kinds.values())),
+                    "by_kind": {k: money(v) for k, v in sorted(kinds.items())},
+                }
+            )
+        ranked = sorted(items, key=lambda c: -sum(c.by_month.values()))
+        ends = forecast.endings(items, months)
+        text = f"{name}: {by_month[0]['total']['brl']} comprometidos em {months[0]}"
+        if ends:
+            start, label, cents = ends[0]
+            text += f"; a partir de {start}, {format_brl(cents)}/mês a menos ({label})"
+        return {
+            "person": name,
+            "by_month": by_month,
+            "items": [
+                {
+                    "kind": c.kind,
+                    "label": c.label,
+                    "monthly": {m: money(v) for m, v in c.by_month.items()},
+                    "ends": c.ends,
+                    "estimate": c.estimate,
+                }
+                for c in ranked[:MAX_ROWS]
+            ],
+            "endings": [
+                {"from": start, "label": label, "less_per_month": money(cents)}
+                for start, label, cents in ends[:MAX_ROWS]
+            ],
+            "summary": text + ".",
         }
 
     def investment_transactions(
@@ -1811,6 +1973,27 @@ def build_server(
     )
     def loans() -> dict[str, Any]:
         return tools.loans()
+
+    @server.tool(
+        annotations=_RO,
+        description="Projeção de caixa (ex.: 'quanto vai sobrar até o fim do mês?', 'meu "
+        "saldo fica negativo antes do salário?', 'quanto já tenho comprometido nos "
+        "próximos meses?'): parte do saldo das contas, soma receitas esperadas e tira "
+        "despesas recorrentes debitadas em conta, faturas de cartão a vencer (fechadas e a "
+        "aberta estimada) e, se houver orçamento, o que falta gastar dele. Traz o saldo "
+        "final com e sem as receitas esperadas, o dia do ponto mais baixo e os "
+        "compromissos dos próximos meses (parcelas de cartão, financiamentos e "
+        "recorrentes). Por pessoa (ex.: PF e PJ separadas); consolidated=true soma tudo e "
+        "ignora transferências entre pessoas da casa. until: AAAA-MM-DD, até 45 dias "
+        "(padrão: fim do mês); months: horizonte dos compromissos (padrão 6). " + UNTRUSTED_SHORT,
+    )
+    def cash_forecast(
+        until: str | None = None,
+        person: str | None = None,
+        consolidated: bool = False,
+        months: int = forecast.DEFAULT_MONTHS,
+    ) -> dict[str, Any]:
+        return tools.cash_forecast(until, person, consolidated, months)
 
     @server.tool(
         annotations=_RO,
