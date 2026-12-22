@@ -50,7 +50,7 @@ Nenhuma acessa a rede; todas gravam só **no banco local**:
 
 - `set_category_rule` grava uma regra de categoria e recategoriza o histórico;
 - `set_budget`, `set_goal`, `post_notice` e as de remoção editam o painel; `remember` e `forget`, a memória da casa;
-- `set_card_limit` guarda quanto se espera que uma pessoa gaste por fatura nos cartões adicionais (não muda o limite no banco);
+- `set_expected_card_spending` guarda quanto se espera que uma pessoa gaste por fatura nos cartões adicionais (não é o limite do cartão nem muda nada no banco);
 - `set_card_pays_back` marca quem devolve o gasto do cartão adicional, `settle_card` registra uma devolução e `split_card_purchase` passa uma compra (ou parte dela) para outra pessoa. Nenhuma move dinheiro.
 
 ## Cartões adicionais

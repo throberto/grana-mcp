@@ -181,10 +181,10 @@ grana-mcp card split <id da compra> -         # desfaz
 **Aviso de gasto acima do esperado.** Diga quanto espera que a pessoa gaste por fatura, somando os cartões dela:
 
 ```bash
-grana-mcp card limit bia 1500            # 0 remove o limite
+grana-mcp card expected bia 1500         # 0 remove
 ```
 
-O resumo semanal avisa quando a fatura aberta passa do limite, já contando as parcelas que caem nela. Sem limite, o aviso só aparece se o gasto ficar pelo menos 50% e R$ 150 acima da mediana das últimas 6 faturas da pessoa (é preciso ter ao menos 3). Na semana seguinte ao fechamento, vale a fatura que acabou de fechar. Se ninguém passou do esperado, nada aparece. O limite é só do grana: não muda nada no banco.
+O resumo semanal avisa quando a fatura aberta passa desse valor, já contando as parcelas que caem nela. Sem valor definido, o aviso só aparece se o gasto ficar pelo menos 50% e R$ 150 acima da mediana das últimas 6 faturas da pessoa (é preciso ter ao menos 3). Na semana seguinte ao fechamento, vale a fatura que acabou de fechar. Se ninguém passou do esperado, nada aparece. Esse valor é só do grana: não é o limite do cartão nem muda nada no banco.
 
 **Acerto, para quem devolve.** Marque quem paga de volta com `grana-mcp card pays-back bia` (`--nao` desmarca). Só para essas pessoas o grana mostra o que já foi devolvido, o saldo acumulado e, no resumo semanal, a fatura vencida há mais de 7 dias sem devolução. A devolução é reconhecida de três formas:
 
@@ -194,7 +194,7 @@ O resumo semanal avisa quando a fatura aberta passa do limite, já contando as p
 
 As devoluções quitam as faturas mais antigas primeiro; o que sobra vira crédito para a próxima.
 
-O id da compra aparece em `card summary` e em `find_transactions`. Pelo Claude, `set_card_limit`, `set_card_pays_back`, `settle_card` e `split_card_purchase` fazem o mesmo, só no banco local. Se o banco não informa o final do cartão, as compras ficam com o titular e a ferramenta avisa.
+O id da compra aparece em `card summary` e em `find_transactions`. Pelo Claude, `set_expected_card_spending`, `set_card_pays_back`, `settle_card` e `split_card_purchase` fazem o mesmo, só no banco local. Se o banco não informa o final do cartão, as compras ficam com o titular e a ferramenta avisa.
 
 As transferências entre vocês são reconhecidas pelo CPF dos titulares, que o `sync` lê da Pluggy e guarda **só como hash**. Se precisar, cadastre na mão: `grana-mcp household add-doc ana` (pede o CPF sem mostrar na tela).
 

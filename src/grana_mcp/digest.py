@@ -179,8 +179,8 @@ def _card_use_line(a: dict[str, Any]) -> str:
         closing = f" (fecha por volta de {_ddmm(a['closing'])})" if a["closing"] else ""
         bill = f"na fatura aberta{closing}"
     expected = (
-        f"acima do limite de {a['limit']['brl']}"
-        if a["limit"]
+        f"acima do gasto esperado de {a['expected']['brl']}"
+        if a["expected"]
         else f"bem acima do costume, de {a['usual']['brl']} por fatura"
     )
     return f"- Cartões de {a['person']}: {a['spent']['brl']} {bill}, {expected}."

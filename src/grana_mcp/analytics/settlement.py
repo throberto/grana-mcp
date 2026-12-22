@@ -499,16 +499,16 @@ def set_pays_back(conn: sqlite3.Connection, person: str, pays_back: bool = True)
     return f"{name} não devolve o que gasta nos cartões: o grana mostra só o gasto."
 
 
-def set_card_limit(conn: sqlite3.Connection, person: str, amount: float) -> str:
-    """Expected card spending of ``person`` per bill, in reais; 0 removes the limit."""
+def set_expected_card_spending(conn: sqlite3.Connection, person: str, amount: float) -> str:
+    """Expected card spending of ``person`` per bill, in reais; 0 removes it."""
     who = _person(conn, person)
     cents = _cents(amount) if amount else None
-    conn.execute("UPDATE people SET card_limit_cents = ? WHERE id = ?", (cents, who["id"]))
+    conn.execute("UPDATE people SET expected_card_cents = ? WHERE id = ?", (cents, who["id"]))
     conn.commit()
     name = sanitize_text(who["display_name"], 40)
     if cents is None:
-        return f"{name} sem limite nos cartões: o grana compara com as faturas anteriores."
-    return f"Limite de {format_brl(cents)} por fatura para {name} nos cartões."
+        return f"{name} sem gasto esperado nos cartões: o grana compara com as faturas anteriores."
+    return f"Gasto esperado de {name} nos cartões: {format_brl(cents)} por fatura."
 
 
 def split_purchase(

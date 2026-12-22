@@ -1159,7 +1159,7 @@ class GranaTools:
                     {
                         "person": u.name,
                         "spent": money(u.checked_cents),
-                        "limit": opt_money(u.limit_cents),
+                        "expected": opt_money(u.expected_cents),
                         "usual": opt_money(u.usual_cents),
                         "closing": u.open_closing.isoformat() if u.open_closing else None,
                         "just_closed": u.just_closed.isoformat() if u.just_closed else None,
@@ -1515,8 +1515,8 @@ class GranaTools:
                 text += f"; média de {format_brl(avg)} nas últimas {len(recent)} faturas"
         if use:
             text += f"; fatura aberta em {format_brl(use.open_cents)}"
-            if use.limit_cents is not None:
-                text += f" (limite de {format_brl(use.limit_cents)})"
+            if use.expected_cents is not None:
+                text += f" (gasto esperado de {format_brl(use.expected_cents)})"
         if upcoming:
             first_month, cents = next(iter(upcoming.items()))
             text += f"; {format_brl(cents)} em parcelas já programadas para {first_month}"
@@ -1542,7 +1542,7 @@ class GranaTools:
             "open_bill": {
                 "total": money(use.open_cents),
                 "closing_estimate": use.open_closing.isoformat() if use.open_closing else None,
-                "limit": opt_money(use.limit_cents),
+                "expected": opt_money(use.expected_cents),
                 "usual": opt_money(use.usual_cents or None),
             }
             if use
@@ -1582,8 +1582,8 @@ class GranaTools:
     def set_card_pays_back(self, person: str, pays_back: bool = True) -> dict[str, Any]:
         return self._write(lambda conn: settlement.set_pays_back(conn, person, pays_back))
 
-    def set_card_limit(self, person: str, amount: float) -> dict[str, Any]:
-        return self._write(lambda conn: settlement.set_card_limit(conn, person, amount))
+    def set_expected_card_spending(self, person: str, amount: float) -> dict[str, Any]:
+        return self._write(lambda conn: settlement.set_expected_card_spending(conn, person, amount))
 
     def settle_card(
         self,
@@ -2114,11 +2114,11 @@ def build_server(
         annotations=_BOARD_RW,
         description="Define quanto se espera que uma pessoa gaste por fatura, somando os "
         "cartões adicionais dela (amount em reais; 0 remove). O resumo semanal avisa quando "
-        "passar. Sem limite, compara com as faturas anteriores dela. Não muda o limite no "
-        "banco. Só altere quando a pessoa pedir.",
+        "passar. Sem valor definido, compara com as faturas anteriores dela. Não é o limite "
+        "do cartão nem muda nada no banco. Só altere quando a pessoa pedir.",
     )
-    def set_card_limit(person: str, amount: float) -> dict[str, Any]:
-        return tools.set_card_limit(person, amount)
+    def set_expected_card_spending(person: str, amount: float) -> dict[str, Any]:
+        return tools.set_expected_card_spending(person, amount)
 
     @server.tool(
         annotations=_BOARD_RW,
@@ -2247,8 +2247,8 @@ def build_server(
         description="Gastos de cada pessoa nos cartões adicionais do titular (ex.: 'quanto "
         "minha mãe gastou no cartão nesta fatura?', 'quanto cada um gasta por mês?'): por "
         "fatura fechada, compras menos estornos, as compras da última fatura, a fatura aberta "
-        "(open_bill, com o limite definido em set_card_limit e o valor de costume) e as "
-        "parcelas já programadas. Não é dívida: só para quem foi marcado como alguém que devolve "
+        "(open_bill, com o gasto esperado definido em set_expected_card_spending e o valor de "
+        "costume) e as parcelas já programadas. Não é dívida: só para quem foi marcado como alguém que devolve "
         "(set_card_pays_back) vem o acerto, com devoluções reconhecidas pelo CPF, pelo valor "
         "igual ao da fatura ou por registro manual (settle_card), e o saldo. person filtra; "
         "months: faturas mostradas (padrão 6, até 24). " + UNTRUSTED_SHORT,
