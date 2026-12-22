@@ -21,7 +21,7 @@ from __future__ import annotations
 import calendar
 import sqlite3
 from collections import defaultdict
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 
@@ -389,9 +389,15 @@ def cash_forecast(
 # --- commitments ---
 
 
-def _card_installments(
-    conn: sqlite3.Connection, today: date, person: str | None
+def card_installments(
+    conn: sqlite3.Connection,
+    today: date,
+    person: str | None,
+    splits: Mapping[str, list[tuple[str, int]]] | None = None,
 ) -> list[tuple[str | None, Commitment]]:
+    """Installments to come per card user; ``splits`` (tx id -> (person, cents)) overrides
+    the card user of a purchase."""
+    splits = splits or {}
     out: list[tuple[str | None, Commitment]] = []
     for a in queries.card_accounts(conn):
         owner_of = {
@@ -412,16 +418,22 @@ def _card_installments(
             if est.by_bank and est.next_closing_date
             else today
         )
-        buckets: dict[str | None, dict[str, int]] = defaultdict(lambda: defaultdict(int))
-        for t in txs:
-            if t.posted_date > cutoff and t.amount_cents < 0 and not t.bill_id:
-                buckets[owner_of.get(t.id)][t.posted_date.strftime("%Y-%m")] -= t.amount_cents
+        due: list[tuple[str, date, int]] = [
+            (t.id, t.posted_date, -t.amount_cents)
+            for t in txs
+            if t.posted_date > cutoff and t.amount_cents < 0 and not t.bill_id
+        ]
         if est.next_closing_date:
             for e in est.expected_installments:
                 month = est.next_closing_date
                 for _ in range(e.number + 1, e.total + 1):
                     month = add_month(month)
-                    buckets[owner_of.get(e.source_id)][month.strftime("%Y-%m")] -= e.amount_cents
+                    due.append((e.source_id, month, -e.amount_cents))
+        buckets: dict[str | None, dict[str, int]] = defaultdict(lambda: defaultdict(int))
+        for tx_id, when, cents in due:
+            parts: list[tuple[str | None, int]] = list(splits.get(tx_id, []))
+            for who, part in parts or [(owner_of.get(tx_id), cents)]:
+                buckets[who][when.strftime("%Y-%m")] += part
         label = f"Parcelas no {queries.account_label(a['name'], a['number_masked'])}"
         for who, by_month in buckets.items():
             if person is not None and who != person:
@@ -430,7 +442,7 @@ def _card_installments(
     return out
 
 
-def _item_owner(conn: sqlite3.Connection) -> dict[str, str]:
+def item_owner(conn: sqlite3.Connection) -> dict[str, str]:
     """Item -> person, when all its non-card accounts belong to the same person."""
     owners: dict[str, set[str]] = defaultdict(set)
     for r in conn.execute(
@@ -444,7 +456,7 @@ def _item_owner(conn: sqlite3.Connection) -> dict[str, str]:
 def _loans(
     conn: sqlite3.Connection, today: date, months: Sequence[str], person: str | None
 ) -> list[tuple[str | None, Commitment]]:
-    item_owner = _item_owner(conn)
+    owner_by_item = item_owner(conn)
     loan_item = {
         r[0]: (r[1], r[2]) for r in conn.execute("SELECT id, item_id, profile_id FROM loans")
     }
@@ -458,7 +470,7 @@ def _loans(
         if inst["unit"] != loan_data.UNIT_LABELS["MONTH"]:
             continue
         item, profile = loan_item[c["id"]]
-        who = item_owner.get(item, profile)
+        who = owner_by_item.get(item, profile)
         if person is not None and who != person:
             continue
         paid_this_month = (c.get("last_payment") or {}).get("date", "")[:7] == this_month
@@ -512,7 +524,7 @@ def commitments(
     when ``consolidated`` (transfers between people of the household left out)."""
     keys = month_keys(today, months)
     scope = None if consolidated else person
-    raw = _card_installments(conn, today, scope) + _loans(conn, today, keys, scope)
+    raw = card_installments(conn, today, scope) + _loans(conn, today, keys, scope)
     grouped: dict[str | None, list[Commitment]] = defaultdict(list)
     for who, c in raw:
         c.by_month = {k: v for k, v in c.by_month.items() if k in keys}

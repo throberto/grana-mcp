@@ -172,6 +172,20 @@ def _bill_lines(d: dict[str, Any]) -> list[str]:
     return lines
 
 
+def _card_use_line(a: dict[str, Any]) -> str:
+    if a["just_closed"]:
+        bill = f"na fatura que fechou em {_ddmm(a['just_closed'])}"
+    else:
+        closing = f" (fecha por volta de {_ddmm(a['closing'])})" if a["closing"] else ""
+        bill = f"na fatura aberta{closing}"
+    above = (
+        f"acima do teto de gasto de {a['cap']['brl']}"
+        if a["cap"]
+        else f"bem acima do costume, de {a['usual']['brl']} por fatura"
+    )
+    return f"- Cartões de {a['person']}: {a['spent']['brl']} {bill}, {above}."
+
+
 def _anomaly_lines(d: dict[str, Any]) -> list[str]:
     lines = [
         f"- Saldo de {c['person']} deve ficar negativo em {_ddmm(c['first_negative'])}, "
@@ -179,6 +193,12 @@ def _anomaly_lines(d: dict[str, Any]) -> list[str]:
         "faturas, recorrentes e receitas esperadas; veja a projeção de caixa)."
         for c in d.get("cash_alerts", [])
     ]
+    lines += [
+        f"- {a['person']} deve {a['balance']['brl']} dos cartões; a fatura de "
+        f"{_ddmm(a['overdue_since'])} venceu e não aparece devolvida (veja o acerto dos cartões)."
+        for a in d.get("settlement_alerts", [])
+    ]
+    lines += [_card_use_line(a) for a in d.get("card_use_alerts", [])]
     lines += [
         f"- {a['category']}: {format_brl(a['month_to_date_cents'])} no mês até "
         f"{_ddmm(d['as_of'])}; média de {format_brl(a['average_cents'])} até o mesmo dia "
@@ -265,6 +285,8 @@ def summary(d: dict[str, Any]) -> str:
         + len(d["recurring_alerts"])
         + len(d["budget_alerts"])
         + len(d.get("cash_alerts", []))
+        + len(d.get("settlement_alerts", []))
+        + len(d.get("card_use_alerts", []))
     )
     if n_alerts:
         parts.append(f"{n_alerts} alerta(s) fora do padrão")

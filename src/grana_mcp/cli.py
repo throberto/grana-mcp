@@ -24,7 +24,7 @@ import keyring.errors
 import typer
 
 from grana_mcp import config
-from grana_mcp.analytics import consent
+from grana_mcp.analytics import consent, settlement
 from grana_mcp.config import Credentials, CredentialsNotFoundError, Profile
 from grana_mcp.money import format_brl
 from grana_mcp.pipeline.categorize import (
@@ -281,6 +281,12 @@ def store_session() -> Iterator[db.Store]:
         store.conn.close()
 
 
+def _migrate() -> None:
+    """Commands that read through GranaTools open the database read-only."""
+    if config.db_path().exists():
+        db.connect(config.db_path()).close()
+
+
 @app.command()
 def reprocess() -> None:
     """Recalcula a limpeza (fatura, transferência interna, investimento, estorno). Sem rede."""
@@ -426,6 +432,113 @@ def card_assign(
         store.conn.commit()
         typer.echo(f"Cartão final {final} -> {who['id'] if who else 'dono da conta'}")
         _run_pipeline(store.conn)
+
+
+@card_app.command("summary")
+def card_summary(
+    person: Annotated[str | None, typer.Argument(help="Id ou nome da pessoa.")] = None,
+    months: Annotated[int, typer.Option("--meses", help="Faturas mostradas (até 24).")] = 6,
+) -> None:
+    """Gasto de cada pessoa nos cartões adicionais e, de quem devolve, o acerto."""
+    from mcp.server.mcpserver.exceptions import ToolError
+
+    from grana_mcp.server import GranaTools
+
+    _migrate()
+    try:
+        out = GranaTools(config.db_path()).additional_cards(person, months)
+    except ToolError as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(1) from None
+    if not out["people"]:
+        typer.echo(out["summary"])
+    for p in out["people"]:
+        typer.echo(p["summary"])
+        for b in p["bills"]:
+            line = f"  vence {b['due_date']}  {b['account']}: {b['total']['brl']}"
+            if p["pays_back"]:
+                line += f", devolvido {b['paid']['brl']}, em aberto {b['open']['brl']}"
+            typer.echo(line)
+        for r in p["last_bill_items"]:
+            typer.echo(f"    {r['id']}  {r['date']}  {r['merchant']}  {r['amount']['brl']}")
+    for w in out["warnings"]:
+        typer.echo(f"Aviso: {w}")
+
+
+@card_app.command("pays-back")
+def card_pays_back(
+    person: Annotated[str, typer.Argument(help="Id ou nome da pessoa.")],
+    off: Annotated[
+        bool, typer.Option("--nao", help="A pessoa não devolve (dependente, o padrão).")
+    ] = False,
+) -> None:
+    """Marca quem devolve o que gasta no cartão adicional (só essas pessoas têm acerto)."""
+    with store_session() as store:
+        try:
+            msg = settlement.set_pays_back(store.conn, person, not off)
+        except settlement.SettlementError as exc:
+            typer.echo(str(exc), err=True)
+            raise typer.Exit(1) from None
+    typer.echo(msg)
+
+
+@card_app.command("cap")
+def card_cap(
+    person: Annotated[str, typer.Argument(help="Id ou nome da pessoa.")],
+    amount: Annotated[float, typer.Argument(help="Reais por fatura (0 remove).")],
+) -> None:
+    """Teto de gasto da pessoa por fatura nos cartões; o resumo semanal avisa quando passar."""
+    with store_session() as store:
+        try:
+            msg = settlement.set_card_spending_cap(store.conn, person, amount)
+        except settlement.SettlementError as exc:
+            typer.echo(str(exc), err=True)
+            raise typer.Exit(1) from None
+    typer.echo(msg)
+
+
+@card_app.command("settle")
+def card_settle(
+    person: Annotated[str, typer.Argument(help="Id ou nome da pessoa.")],
+    amount: Annotated[
+        float | None, typer.Option("--valor", help="Valor devolvido em reais (ex.: 150.50).")
+    ] = None,
+    when: Annotated[str | None, typer.Option("--data", help="AAAA-MM-DD (padrão: hoje).")] = None,
+    clear: Annotated[
+        bool, typer.Option("--zerar", help="Zera tudo o que a pessoa devia até a data.")
+    ] = False,
+    note: Annotated[str | None, typer.Option("--nota", help="Observação curta.")] = None,
+) -> None:
+    """Registra uma devolução feita fora das contas conectadas (ex.: em dinheiro). Também
+    marca a pessoa como alguém que devolve."""
+    with store_session() as store:
+        try:
+            msg = settlement.record_repayment(
+                store.conn, person, today_sp(), amount, when, clear, note
+            )
+        except settlement.SettlementError as exc:
+            typer.echo(str(exc), err=True)
+            raise typer.Exit(1) from None
+    typer.echo(msg)
+
+
+@card_app.command("split")
+def card_split(
+    transaction: Annotated[str, typer.Argument(help="Id da transação (veja 'card summary').")],
+    person: Annotated[str, typer.Argument(help="Id ou nome da pessoa. Use '-' para desfazer.")],
+    amount: Annotated[
+        float | None,
+        typer.Option("--valor", help="Parte da pessoa em reais (padrão: a compra toda)."),
+    ] = None,
+) -> None:
+    """Passa uma compra de cartão (ou parte dela) para outra pessoa no acerto."""
+    with store_session() as store:
+        try:
+            msg = settlement.split_purchase(store.conn, transaction, person, amount)
+        except settlement.SettlementError as exc:
+            typer.echo(str(exc), err=True)
+            raise typer.Exit(1) from None
+    typer.echo(msg)
 
 
 @household_app.command("add-doc")
@@ -875,6 +988,7 @@ def digest(
 
     from grana_mcp.server import GranaTools
 
+    _migrate()
     try:
         result = GranaTools(config.db_path()).weekly_digest(days)
     except ToolError as exc:
