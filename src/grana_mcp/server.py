@@ -25,11 +25,13 @@ from mcp.types import ToolAnnotations
 from grana_mcp import __version__, board, config, context, digest, memory
 from grana_mcp.analytics import (
     card_watch,
+    company,
     consent,
     forecast,
     investment_flows,
     queries,
     settlement,
+    withdrawal,
 )
 from grana_mcp.analytics import loans as loan_data
 from grana_mcp.analytics.card_bill import estimate_open_bill
@@ -844,7 +846,7 @@ class GranaTools:
         try:
             try:
                 msg = fn(conn)
-            except (board.BoardError, settlement.SettlementError) as exc:
+            except (board.BoardError, settlement.SettlementError, company.CompanyError) as exc:
                 raise ToolError(str(exc)) from None
         finally:
             conn.close()
@@ -1185,7 +1187,7 @@ class GranaTools:
                 "first_negative": w["first_negative"],
                 "lowest": w["lowest"],
             }
-            for f in self.cash_forecast(months=1)["forecasts"]
+            for f in self.cash_forecast(months=1, company_costs=False)["forecasts"]
             if f["accounts_with_balance"] and (w := f["with_income"]) and w["first_negative"]
         ]
         data["settlement_alerts"] = [
@@ -1288,6 +1290,7 @@ class GranaTools:
         person: str | None = None,
         consolidated: bool = False,
         months: int = forecast.DEFAULT_MONTHS,
+        company_costs: bool = True,
     ) -> dict[str, Any]:
         """Balance forecast up to ``until`` and the commitments of the next months."""
         today = self._today()
@@ -1310,7 +1313,16 @@ class GranaTools:
                 who = [found]
             else:
                 who = list(forecast.people(conn))
-            results = [forecast.cash_forecast(conn, today, end, k, n) for k, n in who]
+            results = [
+                forecast.cash_forecast(conn, today, end, k, n, company_costs=company_costs)
+                for k, n in who
+            ]
+            asked = {k for k, _ in who}
+            available = [
+                withdrawal.compute(conn, today, c)
+                for c in company.companies(conn)
+                if company_costs and c.partner in asked
+            ]
             names = dict(forecast.people(conn))
             for r in conn.execute("SELECT id, display_name FROM people"):
                 names.setdefault(r[0], sanitize_text(r[1], 40) or r[0])
@@ -1319,6 +1331,15 @@ class GranaTools:
             )
         keys = forecast.month_keys(today, months)
         out_forecasts = [self._forecast_dict(f) for f in results]
+        for f, out in zip(results, out_forecasts, strict=True):
+            out["possible_income"] = [
+                {
+                    "company": w.firm.name,
+                    "available_now": money(w.now_cents) if w.has_balance else None,
+                }
+                for w in available
+                if w.firm.partner == f.person
+            ]
         out_commitments = [
             self._commitments_dict(names.get(k, k) if k else "Casa (consolidado)", items, keys)
             for k, items in sorted(plans.items(), key=lambda kv: str(kv[0]))
@@ -1332,11 +1353,80 @@ class GranaTools:
             "note": "Previsão, não orçamento: parte do saldo das contas (sem investimentos) e "
             "soma receitas e despesas recorrentes detectadas, faturas de cartão e, quando há "
             "orçamento, o que falta gastar dele. 'with_income' conta as receitas esperadas; "
-            "'without_income' é o pior caso. Compromissos começam no mês que vem; "
+            "'without_income' é o pior caso. 'possible_income' é o que dá para tirar da empresa "
+            "hoje (veja pj_withdrawal) e não está somado no saldo. "
+            "Compromissos começam no mês que vem; "
             "recorrentes não têm data de fim e são estimativa. Parcelas de financiamento "
             "SAC caem a cada mês e usam a mediana dos últimos pagamentos. " + UNTRUSTED_SHORT,
             "summary": summary,
         }
+
+    def pj_withdrawal(self) -> dict[str, Any]:
+        """What can be taken out of each company now."""
+        today = self._today()
+        with self._conn() as conn:
+            found = [withdrawal.compute(conn, today, c) for c in company.companies(conn)]
+        rows = [self._withdrawal_dict(w) for w in found]
+        return {
+            "as_of": today.isoformat(),
+            "companies": rows,
+            "note": "Estimativa pelo caixa: não calcula imposto e não substitui a contabilidade. "
+            "Os impostos usam a maior proporção já paga sobre as entradas do mês anterior. "
+            "'available_now' não conta entradas deste mês que ainda não caíram, mas conta com as "
+            "receitas recorrentes do mês que vem para as contas do mês que vem. "
+            "'pro_labore_reference' é 28% das entradas do mês anterior, só para comparar com o "
+            "pró-labore definido pela contabilidade; não é o Fator R oficial. " + UNTRUSTED_SHORT,
+            "summary": " ".join(r["summary"] for r in rows)
+            or "Nenhuma empresa cadastrada. Ligue a empresa a quem recebe a retirada com "
+            "set_pj_partner ou 'grana-mcp pj link <empresa> <pessoa>'.",
+        }
+
+    @staticmethod
+    def _withdrawal_dict(w: withdrawal.Withdrawal) -> dict[str, Any]:
+        def lines(events: list[forecast.Event]) -> list[dict[str, Any]]:
+            return [
+                {
+                    "date": e.when.isoformat(),
+                    "label": e.label,
+                    "kind": e.kind,
+                    "amount": money(abs(e.cents)),
+                }
+                for e in events
+            ][:MAX_ROWS]
+
+        if w.has_balance:
+            text = f"{w.firm.name}: dá para tirar {format_brl(w.now_cents)} agora"
+            if w.later_cents and w.later_from:
+                text += (
+                    f" e mais {format_brl(w.later_cents)} até {forecast.ddmm(w.until)}, se as "
+                    f"entradas esperadas a partir de {forecast.ddmm(w.later_from)} vierem"
+                )
+        else:
+            text = f"{w.firm.name}: sem saldo sincronizado, não dá para calcular"
+        return {
+            "company": w.firm.name,
+            "partner": w.firm.partner_name,
+            "balance": money(w.balance_cents) if w.has_balance else None,
+            "reserve": money(w.firm.reserve_cents),
+            "available_now": money(w.now_cents) if w.has_balance else None,
+            "available_later": money(w.later_cents) if w.has_balance else None,
+            "until": w.until.isoformat(),
+            "expected_income": lines(w.income),
+            "to_pay": lines(w.outflows),
+            "withdrawn_this_month": money(w.taken_cents),
+            "pro_labore_reference": {
+                "income_month": w.income_month,
+                "income": money(w.income_month_cents),
+                "reference": money(w.pro_labore_reference_cents),
+            },
+            "warnings": w.warnings,
+            "summary": text + ".",
+        }
+
+    def set_pj_partner(
+        self, company_name: str, partner: str, reserve: float | None = None
+    ) -> dict[str, Any]:
+        return self._write(lambda conn: company.set_partner(conn, company_name, partner, reserve))
 
     @staticmethod
     def _forecast_dict(f: forecast.Forecast) -> dict[str, Any]:
@@ -1384,6 +1474,7 @@ class GranaTools:
             "accounts_with_balance": f.n_with_balance,
             "expected_income": lines({forecast.INCOME}),
             "recurring": lines({forecast.RECURRING}),
+            "company_costs": lines({forecast.TAX, forecast.COMPANY_COST}),
             "bills": lines({forecast.BILL, forecast.OPEN_BILL}),
             "variable_spending": money(variable) if variable else None,
             "with_income": walk(w),
@@ -2231,7 +2322,9 @@ def build_server(
         "final com e sem as receitas esperadas, o dia do ponto mais baixo e os "
         "compromissos dos próximos meses (parcelas de cartão, financiamentos e "
         "recorrentes). Por pessoa (ex.: PF e PJ separadas); consolidated=true soma tudo e "
-        "ignora transferências entre pessoas da casa. until: AAAA-MM-DD, até 45 dias "
+        "ignora transferências entre pessoas da casa. Para a empresa (PJ), estima também "
+        "impostos e contas; possible_income é o que dá para tirar dela e não entra no saldo. "
+        "until: AAAA-MM-DD, até 45 dias "
         "(padrão: fim do mês); months: horizonte dos compromissos (padrão 6). " + UNTRUSTED_SHORT,
     )
     def cash_forecast(
@@ -2241,6 +2334,28 @@ def build_server(
         months: int = forecast.DEFAULT_MONTHS,
     ) -> dict[str, Any]:
         return tools.cash_forecast(until, person, consolidated, months)
+
+    @server.tool(
+        annotations=_RO,
+        description="Quanto dá para tirar da empresa (PJ) agora sem faltar para os impostos e as "
+        "contas dela (ex.: 'quanto posso tirar da PJ?', 'quanto preciso deixar para o imposto?'). "
+        "Traz também quanto mais dá para tirar se as entradas esperadas vierem, o que há a "
+        "pagar, o que já foi retirado no mês e 28% das entradas do mês anterior como referência "
+        "de pró-labore. É estimativa pelo caixa: não calcula imposto nem Fator R. "
+        + UNTRUSTED_SHORT,
+    )
+    def pj_withdrawal() -> dict[str, Any]:
+        return tools.pj_withdrawal()
+
+    @server.tool(
+        annotations=_BOARD_RW,
+        description="Diz ao grana que uma pessoa cadastrada é uma empresa (PJ) e quem recebe as "
+        "retiradas dela (partner; '-' desfaz). reserve: quanto deixar sempre na empresa, em "
+        "reais (0 remove; sem informar, mantém). Só grava no banco local. Só altere quando a "
+        "pessoa pedir.",
+    )
+    def set_pj_partner(company: str, partner: str, reserve: float | None = None) -> dict[str, Any]:
+        return tools.set_pj_partner(company, partner, reserve)
 
     @server.tool(
         annotations=_RO,

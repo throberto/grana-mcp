@@ -7,6 +7,8 @@ Forecast, from today to ``until`` (at most ``MAX_DAYS`` ahead)::
     - recurring debits from those accounts (card ones are inside the bills)
     - card bills due in the window (closed: what is left to pay; open: the estimate)
     - variable spending left in the month's budgets (optional)
+    - for a company (``analytics.company``): taxes and usual costs, which vary too much
+      to be recurring
 
 Per person, a transfer to/from another person of the household is a real in/out;
 in the consolidated view it is internal and left out.
@@ -26,8 +28,8 @@ from dataclasses import dataclass, field
 from datetime import date, timedelta
 
 from grana_mcp import board
+from grana_mcp.analytics import company, queries
 from grana_mcp.analytics import loans as loan_data
-from grana_mcp.analytics import queries
 from grana_mcp.analytics.card_bill import add_month, estimate_open_bill, last_closed_bill
 from grana_mcp.analytics.periods import shift_month
 from grana_mcp.money import format_brl
@@ -47,6 +49,8 @@ RECURRING = "recorrente"
 BILL = "fatura"
 OPEN_BILL = "fatura aberta"
 VARIABLE = "gastos variáveis"
+TAX = "impostos"
+COMPANY_COST = "outras contas"
 
 INSTALLMENTS = "parcelas do cartão"
 LOAN = "financiamento"
@@ -123,17 +127,14 @@ def ddmm(d: date) -> str:
 def upcoming(s: recurring.Series, today: date, until: date, grace: int) -> list[date]:
     """Dates of the next charges of ``s`` from ``today`` to ``until``. One that is late
     by at most ``grace`` days is still expected, today."""
-    step = timedelta(days=max(s.interval_days, recurring.MIN_GAP))
-    d = s.next_expected
-    out = []
-    if d < today:
-        if (today - d).days <= grace:
+    out: list[date] = []
+    for d in recurring.expected_dates(s):
+        if d > until:
+            break
+        if d >= today:
+            out.append(d)
+        elif d == s.next_expected and (today - d).days <= grace:
             out.append(today)
-        while d < today:
-            d += step
-    while d <= until:
-        out.append(d)
-        d += step
     return out
 
 
@@ -325,13 +326,44 @@ def _balances(
     return total, len(rows), len(rows) - len(missing), min(dates, default=None), warnings
 
 
+def _company_events(
+    conn: sqlite3.Connection, fc: Forecast, firm: company.Company, with_costs: bool
+) -> None:
+    flows = company.load(conn, fc.today, firm)
+    expected: dict[str, int] = defaultdict(int)
+    known: dict[str, int] = defaultdict(int)
+    for e in fc.events:
+        if e.kind == INCOME:
+            expected[e.when.strftime("%Y-%m")] += e.cents
+        elif e.kind == RECURRING and not e.label.startswith(recurring.TRANSFER_OUT):
+            known[e.when.strftime("%Y-%m")] -= e.cents
+    for due in company.taxes(flows, fc.today, fc.until, expected):
+        label = sanitize_text(due.label, 60) or "Impostos"
+        fc.events.append(Event(due.when, -due.cents, TAX, label, estimate=True))
+    if with_costs:
+        for due in company.usual_costs(flows, fc.today, fc.until, known):
+            fc.events.append(Event(due.when, -due.cents, COMPANY_COST, due.label, estimate=True))
+
+
 def cash_forecast(
-    conn: sqlite3.Connection, today: date, until: date, person: str | None, name: str
+    conn: sqlite3.Connection,
+    today: date,
+    until: date,
+    person: str | None,
+    name: str,
+    *,
+    company_costs: bool = True,
+    skip_withdrawals: bool = False,
 ) -> Forecast:
+    """``company_costs``: include the estimated taxes and usual costs when ``person`` is a
+    company. ``skip_withdrawals``: leave out its recurring transfers to the partner."""
     start, n_accounts, n_with_balance, as_of, warnings = _balances(conn, today, person)
     fc = Forecast(
         person, name, today, until, start, n_accounts, n_with_balance, as_of, warnings=warnings
     )
+
+    firm = company.find(conn, person) if person else None
+    estimated = firm is not None and company_costs
 
     income = recurring.detect(
         recurring.load_cash_flows(conn, today, income=True, person=person),
@@ -354,7 +386,9 @@ def cash_forecast(
         recurring.load_cash_flows(conn, today, income=False, person=person), today
     )
     for s in spending:
-        if not s.active:
+        if not s.active or (estimated and company.is_tax(s.category)):
+            continue
+        if skip_withdrawals and firm and s.key == recurring.transfer_key(firm.partner):
             continue
         label = sanitize_text(s.label, 60) or s.key
         for d in upcoming(s, today, until, EXPENSE_GRACE_DAYS):
@@ -363,6 +397,8 @@ def cash_forecast(
     fc.events.extend(_bill_events(conn, today, until, person))
 
     budgets, household = _budgets(conn, today, person)
+    if firm is not None and company_costs:
+        _company_events(conn, fc, firm, with_costs=not budgets)
     recurring_out = [e for e in fc.events if e.kind == RECURRING]
     fc.events.extend(variable_spending(budgets, recurring_out, today, until))
     if budgets:

@@ -35,7 +35,7 @@ def test_detects_monthly_subscription_with_price_change() -> None:
     assert s.last_cents == 2390
     assert s.previous_cents == 2390
     assert not s.price_changed
-    assert s.next_expected == s.last_date + timedelta(days=30)
+    assert s.next_expected == date(2026, 11, 9)  # usual day of the month
 
 
 def test_price_change_flag() -> None:

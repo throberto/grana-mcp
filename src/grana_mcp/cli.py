@@ -24,7 +24,7 @@ import keyring.errors
 import typer
 
 from grana_mcp import config
-from grana_mcp.analytics import consent, settlement
+from grana_mcp.analytics import company, consent, settlement
 from grana_mcp.config import Credentials, CredentialsNotFoundError, Profile
 from grana_mcp.money import format_brl
 from grana_mcp.pipeline.categorize import (
@@ -65,6 +65,8 @@ card_app = typer.Typer(
     help="Cartões adicionais: quem usa cada cartão de uma conta de crédito.", no_args_is_help=True
 )
 app.add_typer(card_app, name="card")
+pj_app = typer.Typer(help="Empresa (PJ): quanto dá para tirar dela.", no_args_is_help=True)
+app.add_typer(pj_app, name="pj")
 household_app = typer.Typer(
     help="Documentos (CPF/CNPJ) da casa, guardados só como hash.", no_args_is_help=True
 )
@@ -539,6 +541,47 @@ def card_split(
             typer.echo(str(exc), err=True)
             raise typer.Exit(1) from None
     typer.echo(msg)
+
+
+@pj_app.command("link")
+def pj_link(
+    firm: Annotated[str, typer.Argument(help="Id ou nome da empresa (veja 'person list').")],
+    partner: Annotated[
+        str, typer.Argument(help="Quem recebe as retiradas. Use '-' para desfazer.")
+    ],
+    reserve: Annotated[
+        float | None,
+        typer.Option("--reserva", help="Reais que ficam sempre na empresa (0 remove)."),
+    ] = None,
+) -> None:
+    """Liga a empresa à pessoa que recebe as retiradas."""
+    with store_session() as store:
+        try:
+            msg = company.set_partner(store.conn, firm, partner, reserve)
+        except company.CompanyError as exc:
+            typer.echo(str(exc), err=True)
+            raise typer.Exit(1) from None
+    typer.echo(msg)
+
+
+@pj_app.command("available")
+def pj_available() -> None:
+    """Quanto dá para tirar da empresa agora, sem faltar para impostos e contas."""
+    from grana_mcp.server import GranaTools
+
+    _migrate()
+    out = GranaTools(config.db_path()).pj_withdrawal()
+    typer.echo(out["summary"])
+    for c in out["companies"]:
+        for r in c["to_pay"]:
+            typer.echo(f"  a pagar {r['date']}  {r['label']}: {r['amount']['brl']}")
+        ref = c["pro_labore_reference"]
+        typer.echo(
+            f"  28% das entradas de {ref['income_month']}: {ref['reference']['brl']} "
+            "(para comparar com o pró-labore da contabilidade)"
+        )
+        for w in c["warnings"]:
+            typer.echo(f"Aviso: {w}")
 
 
 @household_app.command("add-doc")

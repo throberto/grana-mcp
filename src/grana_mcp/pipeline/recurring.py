@@ -12,22 +12,28 @@ A series is recurring when, for the same merchant key:
 
 A series is ``active`` when its last charge is at most ``ACTIVE_DAYS`` old.
 
+The next dates follow the usual day of the month ("every 1st"). When no charge ever
+fell on a weekend or holiday, they move to the next business day.
+
 Income (salary, pró-labore, rent received) uses the same walk with a wider
 amount tolerance (``INCOME_TOLERANCE``).
 """
 
 from __future__ import annotations
 
+import calendar
 import re
 import sqlite3
 import statistics
 from collections import defaultdict
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass
 from datetime import date, timedelta
 from itertools import pairwise
 
 from grana_mcp.analytics import queries
+from grana_mcp.analytics.periods import shift_month
+from grana_mcp.business_days import is_business_day, next_business_day
 from grana_mcp.pipeline.categorize import norm
 from grana_mcp.privacy.redact import PERSON_LABEL, looks_like_person_transfer
 
@@ -41,6 +47,7 @@ ACTIVE_DAYS = 45
 # subscription is (almost) the only thing charged by that merchant.
 MIN_SHARE = 0.6
 INCOME_TOLERANCE = 0.20
+DAY_SPREAD = 5  # days around the usual day of the month
 
 _CODE_TOKEN_RE = re.compile(r"^[a-z]+\d[a-z0-9]*$")  # "p46fb", "raia2153", "lj27"
 
@@ -73,10 +80,49 @@ class Series:
     next_expected: date
     active: bool
     interval_days: int = 30
+    day: int | None = None  # usual day of the month; None = dates by interval_days
+    business_days: bool = False
 
     @property
     def price_changed(self) -> bool:
         return self.previous_cents is not None and self.previous_cents != self.last_cents
+
+
+def usual_day(dates: Sequence[date]) -> int | None:
+    """Usual day of the month of ``dates``, or None when they are too spread out."""
+    ref = dates[-1].day
+    offsets = [(d.day - ref + 15) % 30 - 15 for d in dates]
+    middle = statistics.median_low(offsets)
+    if any(abs(o - middle) > DAY_SPREAD for o in offsets):
+        return None
+    day = ref + middle
+    if day < 1:
+        return 31
+    return day if day <= 31 else 1
+
+
+def in_month(year: int, month: int, day: int, business_days: bool = False) -> date:
+    """``day`` of the month (its last day when shorter)."""
+    d = date(year, month, min(day, calendar.monthrange(year, month)[1]))
+    return next_business_day(d) if business_days else d
+
+
+def _dates_after(last: date, interval: int, day: int | None, business_days: bool) -> Iterator[date]:
+    if day is None:
+        while True:
+            last += timedelta(days=max(interval, MIN_GAP))
+            yield last
+    months = [shift_month(last.year, last.month, k) for k in (-1, 0, 1)]
+    y, m = min(months, key=lambda ym: abs((in_month(ym[0], ym[1], day) - last).days))
+    while True:
+        y, m = shift_month(y, m, 1)
+        yield in_month(y, m, day, business_days)
+
+
+def expected_dates(s: Series) -> Iterator[date]:
+    """Endless dates of the next charges, from ``s.next_expected``."""
+    yield s.next_expected
+    yield from _dates_after(s.next_expected, s.interval_days, s.day, s.business_days)
 
 
 def _within(cents: int, ref: int, tolerance: float = TOLERANCE) -> bool:
@@ -99,6 +145,8 @@ def detect(charges: Iterable[Charge], today: date, tolerance: float = TOLERANCE)
         last = series[-1]
         gaps = [(b.posted - a.posted).days for a, b in pairwise(series)]
         avg_gap = round(statistics.mean(gaps))
+        day = usual_day([c.posted for c in series])
+        business = all(is_business_day(c.posted) for c in series)
         found.append(
             Series(
                 key=key,
@@ -109,9 +157,11 @@ def detect(charges: Iterable[Charge], today: date, tolerance: float = TOLERANCE)
                 last_cents=last.cents,
                 median_cents=int(statistics.median(c.cents for c in series)),
                 previous_cents=series[-2].cents,
-                next_expected=last.posted + timedelta(days=avg_gap),
+                next_expected=next(_dates_after(last.posted, avg_gap, day, business)),
                 active=(today - last.posted).days <= ACTIVE_DAYS,
                 interval_days=avg_gap,
+                day=day,
+                business_days=business,
             )
         )
     return sorted(found, key=lambda s: (not s.active, -s.last_cents, s.key))
@@ -170,6 +220,15 @@ def load_charges(
     return out
 
 
+TRANSFER_IN = "Transferência de "
+TRANSFER_OUT = "Transferência para "
+
+
+def transfer_key(person: str) -> str:
+    """Series key of the transfers to/from a person of the household."""
+    return f"transfer:{person}"
+
+
 PERSON_IN_LABEL = "PIX de pessoa física"
 SELF_KEY_SQL = "COALESCE(pe.id, t.profile_id)"
 OTHER_KEY_SQL = "COALESCE(oa.owner_person_id, ot.profile_id, oh.person_id)"
@@ -216,8 +275,8 @@ def load_cash_flows(
     out = []
     for r in conn.execute(sql, params).fetchall():
         if r[8] == "internal_transfer":
-            key = f"transfer:{r[9]}"
-            label = f"Transferência {'de' if income else 'para'} {r[10]}"
+            key = transfer_key(r[9])
+            label = f"{TRANSFER_IN if income else TRANSFER_OUT}{r[10]}"
         elif looks_like_person_transfer(
             r[3], counterpart_doc_hash=r[6], counterpart_doc_type=r[5], operation_type=r[7]
         ):

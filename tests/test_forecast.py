@@ -191,7 +191,7 @@ def test_forecast_per_person(conn: sqlite3.Connection) -> None:
     ]
     # Card subscription stays inside the bill; rent already went out this month.
     assert [(r["date"], r["label"]) for r in pf["recurring"]] == [
-        ("2026-11-24", "ACADEMIA SINTETICA")
+        ("2026-11-25", "ACADEMIA SINTETICA")
     ]
     assert [(b["date"], b["amount"]["cents"], b["kind"]) for b in pf["bills"]] == [
         ("2026-11-20", 2500_00, "fatura")
@@ -216,9 +216,9 @@ def test_internal_transfer_counts_per_person_and_vanishes_when_consolidated(
     out = tools().cash_forecast(until="2026-12-12")
     people = by_person(out)
     pf_income = {(i["date"], i["label"]) for i in people["Pessoa PF"]["expected_income"]}
-    assert ("2026-12-06", "Transferência de Empresa PJ") in pf_income
+    assert ("2026-12-05", "Transferência de Empresa PJ") in pf_income
     pj_out = {(r["date"], r["label"]) for r in people["Empresa PJ"]["recurring"]}
-    assert ("2026-12-06", "Transferência para Pessoa PF") in pj_out
+    assert ("2026-12-05", "Transferência para Pessoa PF") in pj_out
 
     [total] = tools().cash_forecast(until="2026-12-12", consolidated=True)["forecasts"]
     assert total["starting_balance"]["cents"] == 12000_00
