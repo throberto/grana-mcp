@@ -70,7 +70,7 @@ uv tool install git+https://github.com/throberto/grana-mcp@main   # atualize com
 | `portfolio` | Carteira de investimentos por tipo, instituição, emissor, perfil ou origem: valor bruto e líquido, IR e IOF provisionados, disponível para resgate, taxa contratada, vencimento e fim da carência |
 | `investment_transactions` | Movimentações dos investimentos: aplicações, resgates bruto e líquido, IR e IOF por mês, e quanto cada título de renda fixa rendeu pelo fluxo ("quanto aportei este ano?", "quanto paguei de IR nos resgates?"). A Open Finance só manda 12 meses; o grana guarda o histórico a cada sync |
 | `cash_forecast` | Projeção de caixa por pessoa (PF e PJ separadas): saldo de hoje, receitas esperadas, recorrentes debitadas em conta, faturas a vencer e o que falta dos orçamentos, com o saldo no fim do mês com e sem as receitas esperadas e o dia do ponto mais baixo ("quanto vai sobrar até o fim do mês?"). Também lista os compromissos dos próximos meses (parcelas de cartão pelo dono do cartão, financiamentos e recorrentes) e quando cada um termina (veja [Projeção de caixa](#projeção-de-caixa)) |
-| `additional_cards` | Gasto de cada pessoa nos cartões adicionais, por fatura fechada, com as parcelas que ainda vêm ("quanto minha mãe gastou no cartão nesta fatura?"). Para quem devolve, também o acerto. Veja [Cartões adicionais por pessoa](#cartões-adicionais-por-pessoa) |
+| `additional_cards` | Gasto de cada pessoa nos cartões adicionais, por fatura fechada, com a fatura aberta e as parcelas que ainda vêm ("quanto minha mãe gastou no cartão nesta fatura?"). Para quem devolve, também o acerto. Veja [Cartões adicionais por pessoa](#cartões-adicionais-por-pessoa) |
 | `loans` | Empréstimos, financiamentos e cheque especial: saldo devedor, parcelas pagas e restantes, CET, taxas, sistema de amortização e últimos pagamentos ("quanto falta pagar do financiamento?") |
 | `investment_deadlines` | O que vence ou sai da carência nos próximos N dias (padrão 60). O `board` mostra os próximos 30 dias |
 | `board` | Painel da casa: gasto do mês, orçamentos, objetivos, avisos, faturas que vencem nos próximos 10 dias (com o que falta pagar) e vencimentos de investimentos |
@@ -112,7 +112,8 @@ O `grana-mcp digest` imprime, em Markdown, o mesmo resumo da ferramenta `weekly_
 - o que saiu do padrão: categorias com gasto no mês bem acima do normal (pelo menos 50% e R$ 150 a mais que a média dos 3 meses anteriores até o mesmo dia), cobranças recorrentes novas ou com preço novo e orçamentos a partir de 80%;
 - último sync, conexões com erro e autorizações perto de expirar;
 - uma linha quando a projeção de caixa de alguém fica negativa antes do fim do mês;
-- uma linha quando alguém marcado como quem devolve o gasto do cartão adicional tem uma fatura vencida há mais de 7 dias sem devolução.
+- uma linha quando alguém marcado como quem devolve o gasto do cartão adicional tem uma fatura vencida há mais de 7 dias sem devolução;
+- uma linha quando o gasto de alguém nos cartões adicionais passa do teto que você definiu ou do costume (veja [Cartões adicionais por pessoa](#cartões-adicionais-por-pessoa)).
 
 ```bash
 grana-mcp digest                            # próximos 14 dias (--days de 7 a 31)
@@ -177,6 +178,14 @@ grana-mcp card split <id da compra> ana --valor 40   # só uma parte; numa parce
 grana-mcp card split <id da compra> -         # desfaz
 ```
 
+**Aviso de gasto acima do teto.** Defina o máximo que a pessoa deveria gastar por fatura, somando os cartões dela:
+
+```bash
+grana-mcp card cap bia 1500              # 0 remove
+```
+
+O resumo semanal avisa quando a fatura aberta passa do teto, já contando as parcelas que caem nela. Sem teto, o aviso só aparece se o gasto ficar pelo menos 50% e R$ 150 acima da mediana das últimas 6 faturas da pessoa (é preciso ter ao menos 3). Na semana seguinte ao fechamento, vale a fatura que acabou de fechar. Se ninguém passou, nada aparece. O teto é só do grana: não é o limite do cartão nem muda nada no banco.
+
 **Acerto, para quem devolve.** Marque quem paga de volta com `grana-mcp card pays-back bia` (`--nao` desmarca). Só para essas pessoas o grana mostra o que já foi devolvido, o saldo acumulado e, no resumo semanal, a fatura vencida há mais de 7 dias sem devolução. A devolução é reconhecida de três formas:
 
 - **Pelo documento:** Pix ou TED do CPF da pessoa para uma conta do titular, cadastrado com `grana-mcp household add-doc <pessoa>`. Vale mesmo quando o grana tirou a transferência dos gastos por ser interna da casa.
@@ -185,7 +194,7 @@ grana-mcp card split <id da compra> -         # desfaz
 
 As devoluções quitam as faturas mais antigas primeiro; o que sobra vira crédito para a próxima.
 
-O id da compra aparece em `card summary` e em `find_transactions`. Pelo Claude, `set_card_pays_back`, `settle_card` e `split_card_purchase` fazem o mesmo, só no banco local. Se o banco não informa o final do cartão, as compras ficam com o titular e a ferramenta avisa.
+O id da compra aparece em `card summary` e em `find_transactions`. Pelo Claude, `set_card_spending_cap`, `set_card_pays_back`, `settle_card` e `split_card_purchase` fazem o mesmo, só no banco local. Se o banco não informa o final do cartão, as compras ficam com o titular e a ferramenta avisa.
 
 As transferências entre vocês são reconhecidas pelo CPF dos titulares, que o `sync` lê da Pluggy e guarda **só como hash**. Se precisar, cadastre na mão: `grana-mcp household add-doc ana` (pede o CPF sem mostrar na tela).
 

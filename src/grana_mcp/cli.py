@@ -482,6 +482,21 @@ def card_pays_back(
     typer.echo(msg)
 
 
+@card_app.command("cap")
+def card_cap(
+    person: Annotated[str, typer.Argument(help="Id ou nome da pessoa.")],
+    amount: Annotated[float, typer.Argument(help="Reais por fatura (0 remove).")],
+) -> None:
+    """Teto de gasto da pessoa por fatura nos cartões; o resumo semanal avisa quando passar."""
+    with store_session() as store:
+        try:
+            msg = settlement.set_card_spending_cap(store.conn, person, amount)
+        except settlement.SettlementError as exc:
+            typer.echo(str(exc), err=True)
+            raise typer.Exit(1) from None
+    typer.echo(msg)
+
+
 @card_app.command("settle")
 def card_settle(
     person: Annotated[str, typer.Argument(help="Id ou nome da pessoa.")],

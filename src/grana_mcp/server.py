@@ -23,7 +23,14 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 
 from grana_mcp import __version__, board, config, context, digest, memory
-from grana_mcp.analytics import consent, forecast, investment_flows, queries, settlement
+from grana_mcp.analytics import (
+    card_watch,
+    consent,
+    forecast,
+    investment_flows,
+    queries,
+    settlement,
+)
 from grana_mcp.analytics import loans as loan_data
 from grana_mcp.analytics.card_bill import estimate_open_bill
 from grana_mcp.analytics.periods import (
@@ -1148,6 +1155,18 @@ class GranaTools:
                 "recurring_alerts": digest.recurring_alerts(conn, today),
                 "budget_alerts": digest.budget_alerts(conn, today),
                 "sync": digest.sync_health(conn, today),
+                "card_use_alerts": [
+                    {
+                        "person": u.name,
+                        "spent": money(u.checked_cents),
+                        "cap": opt_money(u.cap_cents),
+                        "usual": opt_money(u.usual_cents),
+                        "closing": u.open_closing.isoformat() if u.open_closing else None,
+                        "just_closed": u.just_closed.isoformat() if u.just_closed else None,
+                    }
+                    for u in card_watch.compute(conn, today).values()
+                    if u.over
+                ],
             }
         data["open_bills"] = [
             {
@@ -1433,7 +1452,10 @@ class GranaTools:
                     raise ToolError(
                         f"'{sanitize_text(person, 32)}' não tem compras em cartão de outra pessoa."
                     )
-            out = [self._additional_card_dict(conn, s, today, since) for s in people]
+            use = card_watch.compute(conn, today)
+            out = [
+                self._additional_card_dict(conn, s, use.get(s.person), today, since) for s in people
+            ]
         if not out:
             return {
                 "as_of": today.isoformat(),
@@ -1457,7 +1479,11 @@ class GranaTools:
 
     @staticmethod
     def _additional_card_dict(
-        conn: sqlite3.Connection, s: settlement.Settlement, today: date, since: date
+        conn: sqlite3.Connection,
+        s: settlement.Settlement,
+        use: card_watch.CardUse | None,
+        today: date,
+        since: date,
     ) -> dict[str, Any]:
         recent = sorted(
             (b for b in s.bills if b.closing >= since), key=lambda b: b.closing, reverse=True
@@ -1487,6 +1513,10 @@ class GranaTools:
             if len(recent) > 1:
                 avg = sum(b.owed_cents for b in recent) // len(recent)
                 text += f"; média de {format_brl(avg)} nas últimas {len(recent)} faturas"
+        if use:
+            text += f"; fatura aberta em {format_brl(use.open_cents)}"
+            if use.cap_cents is not None:
+                text += f" (teto de gasto de {format_brl(use.cap_cents)})"
         if upcoming:
             first_month, cents = next(iter(upcoming.items()))
             text += f"; {format_brl(cents)} em parcelas já programadas para {first_month}"
@@ -1509,6 +1539,14 @@ class GranaTools:
             "person": s.name,
             "pays_back": s.pays_back,
             "bills": bills,
+            "open_bill": {
+                "total": money(use.open_cents),
+                "closing_estimate": use.open_closing.isoformat() if use.open_closing else None,
+                "cap": opt_money(use.cap_cents),
+                "usual": opt_money(use.usual_cents or None),
+            }
+            if use
+            else None,
             "last_bill_items": [
                 {
                     "id": r["id"],
@@ -1543,6 +1581,9 @@ class GranaTools:
 
     def set_card_pays_back(self, person: str, pays_back: bool = True) -> dict[str, Any]:
         return self._write(lambda conn: settlement.set_pays_back(conn, person, pays_back))
+
+    def set_card_spending_cap(self, person: str, amount: float) -> dict[str, Any]:
+        return self._write(lambda conn: settlement.set_card_spending_cap(conn, person, amount))
 
     def settle_card(
         self,
@@ -2071,6 +2112,16 @@ def build_server(
 
     @server.tool(
         annotations=_BOARD_RW,
+        description="Define o teto de gasto de uma pessoa por fatura, somando os "
+        "cartões adicionais dela (amount em reais; 0 remove). O resumo semanal avisa quando "
+        "passar. Sem teto, compara com as faturas anteriores dela. Não é o limite "
+        "do cartão nem muda nada no banco. Só altere quando a pessoa pedir.",
+    )
+    def set_card_spending_cap(person: str, amount: float) -> dict[str, Any]:
+        return tools.set_card_spending_cap(person, amount)
+
+    @server.tool(
+        annotations=_BOARD_RW,
         description="Registra no grana que uma pessoa devolveu dinheiro dos cartões "
         "(ex.: pagou em dinheiro ou de uma conta não conectada): amount em reais, when "
         "AAAA-MM-DD (padrão hoje). clear=true sem amount zera tudo o que ela devia até "
@@ -2195,11 +2246,12 @@ def build_server(
         annotations=_RO,
         description="Gastos de cada pessoa nos cartões adicionais do titular (ex.: 'quanto "
         "minha mãe gastou no cartão nesta fatura?', 'quanto cada um gasta por mês?'): por "
-        "fatura fechada, compras menos estornos, as compras da última fatura e as parcelas "
-        "já programadas. Não é dívida: só para quem foi marcado como alguém que devolve "
-        "(set_card_pays_back) vem o acerto, com devoluções reconhecidas pelo CPF, pelo valor "
-        "igual ao da fatura ou por registro manual (settle_card), e o saldo. person filtra; "
-        "months: faturas mostradas (padrão 6, até 24). " + UNTRUSTED_SHORT,
+        "fatura fechada, compras menos estornos, as compras da última fatura, a fatura aberta "
+        "(open_bill, com o teto de gasto definido em set_card_spending_cap e o valor de "
+        "costume) e as parcelas já programadas. Não é dívida: só para quem foi marcado como "
+        "alguém que devolve (set_card_pays_back) vem o acerto, com devoluções reconhecidas "
+        "pelo CPF, pelo valor igual ao da fatura ou por registro manual (settle_card), e o "
+        "saldo. person filtra; months: faturas mostradas (padrão 6, até 24). " + UNTRUSTED_SHORT,
     )
     def additional_cards(
         person: str | None = None, months: int = DEFAULT_SETTLEMENT_MONTHS

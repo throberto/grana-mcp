@@ -50,11 +50,12 @@ Nenhuma acessa a rede; todas gravam só **no banco local**:
 
 - `set_category_rule` grava uma regra de categoria e recategoriza o histórico;
 - `set_budget`, `set_goal`, `post_notice` e as de remoção editam o painel; `remember` e `forget`, a memória da casa;
+- `set_card_spending_cap` guarda o teto de gasto de uma pessoa por fatura nos cartões adicionais (não é o limite do cartão nem muda nada no banco);
 - `set_card_pays_back` marca quem devolve o gasto do cartão adicional, `settle_card` registra uma devolução e `split_card_purchase` passa uma compra (ou parte dela) para outra pessoa. Nenhuma move dinheiro.
 
 ## Cartões adicionais
 
-O `additional_cards` entrega, por pessoa que usa um cartão do titular, o valor de cada fatura fechada, até 50 compras da última fatura (id, data, estabelecimento e valor) e, de quem devolve, as devoluções (data, valor e como foram reconhecidas). A devolução pelo documento compara o hash do CPF da contraparte com os documentos cadastrados da casa; o CPF não é gravado nem enviado.
+O `additional_cards` entrega, por pessoa que usa um cartão do titular, o valor de cada fatura fechada, o total da fatura aberta, o teto de gasto e o valor de costume, até 50 compras da última fatura (id, data, estabelecimento e valor) e, de quem devolve, as devoluções (data, valor e como foram reconhecidas). A devolução pelo documento compara o hash do CPF da contraparte com os documentos cadastrados da casa; o CPF não é gravado nem enviado.
 
 ## Apagar tudo
 
