@@ -2248,10 +2248,10 @@ def build_server(
         "minha mãe gastou no cartão nesta fatura?', 'quanto cada um gasta por mês?'): por "
         "fatura fechada, compras menos estornos, as compras da última fatura, a fatura aberta "
         "(open_bill, com o gasto esperado definido em set_expected_card_spending e o valor de "
-        "costume) e as parcelas já programadas. Não é dívida: só para quem foi marcado como alguém que devolve "
-        "(set_card_pays_back) vem o acerto, com devoluções reconhecidas pelo CPF, pelo valor "
-        "igual ao da fatura ou por registro manual (settle_card), e o saldo. person filtra; "
-        "months: faturas mostradas (padrão 6, até 24). " + UNTRUSTED_SHORT,
+        "costume) e as parcelas já programadas. Não é dívida: só para quem foi marcado como "
+        "alguém que devolve (set_card_pays_back) vem o acerto, com devoluções reconhecidas "
+        "pelo CPF, pelo valor igual ao da fatura ou por registro manual (settle_card), e o "
+        "saldo. person filtra; months: faturas mostradas (padrão 6, até 24). " + UNTRUSTED_SHORT,
     )
     def additional_cards(
         person: str | None = None, months: int = DEFAULT_SETTLEMENT_MONTHS
