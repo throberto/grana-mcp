@@ -434,19 +434,19 @@ def card_assign(
         _run_pipeline(store.conn)
 
 
-@card_app.command("settlement")
-def card_settlement(
+@card_app.command("summary")
+def card_summary(
     person: Annotated[str | None, typer.Argument(help="Id ou nome da pessoa.")] = None,
     months: Annotated[int, typer.Option("--meses", help="Faturas mostradas (até 24).")] = 6,
 ) -> None:
-    """Mostra quanto cada pessoa deve dos cartões adicionais e o que já devolveu."""
+    """Gasto de cada pessoa nos cartões adicionais e, de quem devolve, o acerto."""
     from mcp.server.mcpserver.exceptions import ToolError
 
     from grana_mcp.server import GranaTools
 
     _migrate()
     try:
-        out = GranaTools(config.db_path()).card_settlement(person, months)
+        out = GranaTools(config.db_path()).additional_cards(person, months)
     except ToolError as exc:
         typer.echo(str(exc), err=True)
         raise typer.Exit(1) from None
@@ -455,14 +455,31 @@ def card_settlement(
     for p in out["people"]:
         typer.echo(p["summary"])
         for b in p["bills"]:
-            typer.echo(
-                f"  vence {b['due_date']}  {b['account']}: {b['owed']['brl']}, "
-                f"devolvido {b['paid']['brl']}, em aberto {b['open']['brl']}"
-            )
+            line = f"  vence {b['due_date']}  {b['account']}: {b['total']['brl']}"
+            if p["pays_back"]:
+                line += f", devolvido {b['paid']['brl']}, em aberto {b['open']['brl']}"
+            typer.echo(line)
         for r in p["last_bill_items"]:
             typer.echo(f"    {r['id']}  {r['date']}  {r['merchant']}  {r['amount']['brl']}")
     for w in out["warnings"]:
         typer.echo(f"Aviso: {w}")
+
+
+@card_app.command("pays-back")
+def card_pays_back(
+    person: Annotated[str, typer.Argument(help="Id ou nome da pessoa.")],
+    off: Annotated[
+        bool, typer.Option("--nao", help="A pessoa não devolve (dependente, o padrão).")
+    ] = False,
+) -> None:
+    """Marca quem devolve o que gasta no cartão adicional (só essas pessoas têm acerto)."""
+    with store_session() as store:
+        try:
+            msg = settlement.set_pays_back(store.conn, person, not off)
+        except settlement.SettlementError as exc:
+            typer.echo(str(exc), err=True)
+            raise typer.Exit(1) from None
+    typer.echo(msg)
 
 
 @card_app.command("settle")
@@ -477,7 +494,8 @@ def card_settle(
     ] = False,
     note: Annotated[str | None, typer.Option("--nota", help="Observação curta.")] = None,
 ) -> None:
-    """Registra uma devolução feita fora das contas conectadas (ex.: em dinheiro)."""
+    """Registra uma devolução feita fora das contas conectadas (ex.: em dinheiro). Também
+    marca a pessoa como alguém que devolve."""
     with store_session() as store:
         try:
             msg = settlement.record_repayment(
@@ -491,7 +509,7 @@ def card_settle(
 
 @card_app.command("split")
 def card_split(
-    transaction: Annotated[str, typer.Argument(help="Id da transação (veja 'card settlement').")],
+    transaction: Annotated[str, typer.Argument(help="Id da transação (veja 'card summary').")],
     person: Annotated[str, typer.Argument(help="Id ou nome da pessoa. Use '-' para desfazer.")],
     amount: Annotated[
         float | None,

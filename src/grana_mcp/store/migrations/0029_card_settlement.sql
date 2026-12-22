@@ -1,4 +1,7 @@
 -- v29: card settlement between the holder and the people using additional cards.
+-- Only people marked with pays_back have a settlement; the others are dependents.
+ALTER TABLE people ADD COLUMN pays_back INTEGER NOT NULL DEFAULT 0;
+
 -- card_splits moves part (or all) of a card purchase to another person. Keyed by a
 -- fingerprint, not the transaction id: Pluggy re-creates card transactions with
 -- new ids around a bill closing, and one split covers every installment.

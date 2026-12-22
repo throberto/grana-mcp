@@ -1,8 +1,10 @@
-"""Card settlement: what each person owes the card holder for their additional cards.
+"""Spending of each person on the card holder's additional cards, and the settlement
+of the people who pay it back.
 
-Per closed bill, a person owes the purchases made on their cards (and the ones moved
-to them with a split), minus their refunds. The holder (owner of the card account)
-pays the bill. Repayments come from:
+Per closed bill, a person's share is the purchases made on their cards (and the ones
+moved to them with a split), minus their refunds. The holder (owner of the card
+account) pays the bill. By default that is just spending (family members are often
+dependents); only people marked with ``pays_back`` owe it. Their repayments come from:
 
 * a credit into the holder's accounts from the person's own document
   (``household_docs``), also when the dedupe excluded it as an internal transfer;
@@ -82,6 +84,7 @@ class Settlement:
     repayments: list[Repayment] = field(default_factory=list)
     credit_cents: int = 0
     has_document: bool = False
+    pays_back: bool = False
 
     @property
     def balance_cents(self) -> int:
@@ -89,6 +92,8 @@ class Settlement:
 
     def overdue(self, today: date) -> BillShare | None:
         """Oldest bill still open more than ``OVERDUE_GRACE_DAYS`` after its due date."""
+        if not self.pays_back:
+            return None
         return next(
             (
                 b
@@ -323,6 +328,7 @@ def compute(conn: sqlite3.Connection, today: date) -> tuple[list[Settlement], li
     ]
     if not by_person:
         return [], warnings
+    pays_back = {r[0] for r in conn.execute("SELECT id FROM people WHERE pays_back = 1")}
     with_doc = {
         r[0]
         for r in conn.execute(
@@ -332,6 +338,9 @@ def compute(conn: sqlite3.Connection, today: date) -> tuple[list[Settlement], li
     credits = _credits(conn, today)
     claimed: set[str] = set()
     for s in sorted(by_person.values(), key=lambda s: s.person):
+        s.pays_back = s.person in pays_back
+        if not s.pays_back:
+            continue
         s.has_document = s.person in with_doc
         first = min([str(b.closing) for b in s.bills] + [first_purchase.get(s.person, "9")])
         mine = [
@@ -460,6 +469,7 @@ def record_repayment(
         raise SettlementError("A data deve ser AAAA-MM-DD.") from None
     if day > today:
         raise SettlementError("A data não pode ser no futuro.")
+    conn.execute("UPDATE people SET pays_back = 1 WHERE id = ?", (who["id"],))
     conn.execute(
         "INSERT INTO card_settlements (person_id, date, cents, note, created_at) "
         "VALUES (?, ?, ?, ?, ?)",
@@ -476,6 +486,17 @@ def record_repayment(
     if cents is None:
         return f"Acerto dos cartões de {name} zerado até {day.strftime('%d/%m/%Y')}."
     return f"Devolução de {format_brl(cents)} de {name} em {day.strftime('%d/%m/%Y')} registrada."
+
+
+def set_pays_back(conn: sqlite3.Connection, person: str, pays_back: bool = True) -> str:
+    """Mark whether ``person`` pays the holder back for their card spending."""
+    who = _person(conn, person)
+    conn.execute("UPDATE people SET pays_back = ? WHERE id = ?", (int(pays_back), who["id"]))
+    conn.commit()
+    name = sanitize_text(who["display_name"], 40)
+    if pays_back:
+        return f"{name} devolve o que gasta nos cartões: o grana passa a mostrar o acerto."
+    return f"{name} não devolve o que gasta nos cartões: o grana mostra só o gasto."
 
 
 def split_purchase(

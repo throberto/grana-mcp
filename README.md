@@ -70,7 +70,7 @@ uv tool install git+https://github.com/throberto/grana-mcp@main   # atualize com
 | `portfolio` | Carteira de investimentos por tipo, instituição, emissor, perfil ou origem: valor bruto e líquido, IR e IOF provisionados, disponível para resgate, taxa contratada, vencimento e fim da carência |
 | `investment_transactions` | Movimentações dos investimentos: aplicações, resgates bruto e líquido, IR e IOF por mês, e quanto cada título de renda fixa rendeu pelo fluxo ("quanto aportei este ano?", "quanto paguei de IR nos resgates?"). A Open Finance só manda 12 meses; o grana guarda o histórico a cada sync |
 | `cash_forecast` | Projeção de caixa por pessoa (PF e PJ separadas): saldo de hoje, receitas esperadas, recorrentes debitadas em conta, faturas a vencer e o que falta dos orçamentos, com o saldo no fim do mês com e sem as receitas esperadas e o dia do ponto mais baixo ("quanto vai sobrar até o fim do mês?"). Também lista os compromissos dos próximos meses (parcelas de cartão pelo dono do cartão, financiamentos e recorrentes) e quando cada um termina (veja [Projeção de caixa](#projeção-de-caixa)) |
-| `card_settlement` | Acerto dos cartões adicionais: quanto cada pessoa gastou em cada fatura fechada, o que já devolveu e o saldo acumulado ("quanto minha mãe me deve do cartão?"). Veja [Acerto dos cartões](#acerto-dos-cartões) |
+| `additional_cards` | Gasto de cada pessoa nos cartões adicionais, por fatura fechada, com as parcelas que ainda vêm ("quanto minha mãe gastou no cartão nesta fatura?"). Para quem devolve, também o acerto. Veja [Cartões adicionais por pessoa](#cartões-adicionais-por-pessoa) |
 | `loans` | Empréstimos, financiamentos e cheque especial: saldo devedor, parcelas pagas e restantes, CET, taxas, sistema de amortização e últimos pagamentos ("quanto falta pagar do financiamento?") |
 | `investment_deadlines` | O que vence ou sai da carência nos próximos N dias (padrão 60). O `board` mostra os próximos 30 dias |
 | `board` | Painel da casa: gasto do mês, orçamentos, objetivos, avisos, faturas que vencem nos próximos 10 dias (com o que falta pagar) e vencimentos de investimentos |
@@ -112,7 +112,7 @@ O `grana-mcp digest` imprime, em Markdown, o mesmo resumo da ferramenta `weekly_
 - o que saiu do padrão: categorias com gasto no mês bem acima do normal (pelo menos 50% e R$ 150 a mais que a média dos 3 meses anteriores até o mesmo dia), cobranças recorrentes novas ou com preço novo e orçamentos a partir de 80%;
 - último sync, conexões com erro e autorizações perto de expirar;
 - uma linha quando a projeção de caixa de alguém fica negativa antes do fim do mês;
-- uma linha quando alguém que costuma devolver o gasto do cartão adicional tem uma fatura vencida há mais de 7 dias sem devolução.
+- uma linha quando alguém marcado como quem devolve o gasto do cartão adicional tem uma fatura vencida há mais de 7 dias sem devolução.
 
 ```bash
 grana-mcp digest                            # próximos 14 dias (--days de 7 a 31)
@@ -166,28 +166,26 @@ grana-mcp card list                      # finais vistos nas compras e quem usa 
 grana-mcp card assign 1234 bia           # "-" no lugar da pessoa volta para o dono da conta
 ```
 
-### Acerto dos cartões
+### Cartões adicionais por pessoa
 
-Quando o titular paga a fatura e os adicionais são de outras pessoas, `card_settlement` mostra, por pessoa e por fatura fechada, as compras dos cartões dela menos os estornos, o que ela já devolveu e o que falta. Parcelas contam na fatura em que caem; as próximas aparecem como já programadas.
-
-A devolução é reconhecida de três formas:
-
-- **Pelo documento:** Pix ou TED do CPF da pessoa para uma conta do titular, cadastrado com `grana-mcp household add-doc <pessoa>`. Vale mesmo quando o grana tirou a transferência dos gastos por ser interna da casa.
-- **Pelo valor:** se a pessoa não tem documento cadastrado, uma transferência de pessoa física com o mesmo valor de uma fatura dela (diferença de até R$ 1), em até 45 dias depois do fechamento.
-- **Na mão:** para dinheiro vivo ou conta não conectada.
-
-As devoluções quitam as faturas mais antigas primeiro; o que sobra vira crédito para a próxima.
+`additional_cards` mostra, por pessoa e por fatura fechada, as compras dos cartões dela menos os estornos, as compras da última fatura e as parcelas que ainda vêm. Parcelas contam na fatura em que caem. Por padrão é só gasto: quem usa um adicional costuma ser dependente e não devolve nada.
 
 ```bash
-grana-mcp card settlement                     # saldo de cada pessoa, faturas e compras da última
-grana-mcp card settle bia --valor 150.50      # devolução em dinheiro (--data AAAA-MM-DD)
-grana-mcp card settle bia --zerar --data 2026-06-30   # tudo até essa data está acertado
+grana-mcp card summary                        # gasto de cada pessoa e compras da última fatura
 grana-mcp card split <id da compra> ana       # compra feita no cartão da Bia, mas para a Ana
 grana-mcp card split <id da compra> ana --valor 40   # só uma parte; numa parcelada, por parcela
 grana-mcp card split <id da compra> -         # desfaz
 ```
 
-O id da compra aparece em `card settlement` e em `find_transactions`. Pelo Claude, as ferramentas `settle_card` e `split_card_purchase` fazem o mesmo, só no banco local. Se o banco não informa o final do cartão, as compras ficam com o titular e o acerto avisa.
+**Acerto, para quem devolve.** Marque quem paga de volta com `grana-mcp card pays-back bia` (`--nao` desmarca). Só para essas pessoas o grana mostra o que já foi devolvido, o saldo acumulado e, no resumo semanal, a fatura vencida há mais de 7 dias sem devolução. A devolução é reconhecida de três formas:
+
+- **Pelo documento:** Pix ou TED do CPF da pessoa para uma conta do titular, cadastrado com `grana-mcp household add-doc <pessoa>`. Vale mesmo quando o grana tirou a transferência dos gastos por ser interna da casa.
+- **Pelo valor:** se a pessoa não tem documento cadastrado, uma transferência de um CPF com o mesmo valor de uma fatura dela (diferença de até R$ 1), em até 45 dias depois do fechamento.
+- **Na mão:** `grana-mcp card settle bia --valor 150.50` (dinheiro vivo ou conta não conectada; `--data AAAA-MM-DD`) ou `--zerar --data 2026-06-30` (tudo até essa data está acertado). Registrar uma devolução já marca a pessoa como alguém que devolve.
+
+As devoluções quitam as faturas mais antigas primeiro; o que sobra vira crédito para a próxima.
+
+O id da compra aparece em `card summary` e em `find_transactions`. Pelo Claude, `set_card_pays_back`, `settle_card` e `split_card_purchase` fazem o mesmo, só no banco local. Se o banco não informa o final do cartão, as compras ficam com o titular e a ferramenta avisa.
 
 As transferências entre vocês são reconhecidas pelo CPF dos titulares, que o `sync` lê da Pluggy e guarda **só como hash**. Se precisar, cadastre na mão: `grana-mcp household add-doc ana` (pede o CPF sem mostrar na tela).
 

@@ -1171,8 +1171,8 @@ class GranaTools:
         ]
         data["settlement_alerts"] = [
             {"person": p["person"], "balance": p["balance"], "overdue_since": p["overdue_since"]}
-            for p in self.card_settlement(months=1)["people"]
-            if p["overdue_since"] and p["settles"]
+            for p in self.additional_cards(months=1)["people"]
+            if p.get("overdue_since")
         ]
         data["text"] = digest.render(data)
         data["note"] = UNTRUSTED_SHORT
@@ -1416,10 +1416,11 @@ class GranaTools:
             "summary": text + ".",
         }
 
-    def card_settlement(
+    def additional_cards(
         self, person: str | None = None, months: int = DEFAULT_SETTLEMENT_MONTHS
     ) -> dict[str, Any]:
-        """What each person owes the card holder for their cards, per closed bill."""
+        """Spending of each person on the holder's cards per closed bill, and the
+        settlement of the people who pay it back."""
         today = self._today()
         months = max(1, min(int(months), MAX_SETTLEMENT_MONTHS))
         since = today - timedelta(days=31 * months)
@@ -1432,12 +1433,12 @@ class GranaTools:
                     raise ToolError(
                         f"'{sanitize_text(person, 32)}' não tem compras em cartão de outra pessoa."
                     )
-            out = [self._settlement_dict(conn, s, today, since) for s in people]
+            out = [self._additional_card_dict(conn, s, today, since) for s in people]
         if not out:
             return {
                 "as_of": today.isoformat(),
                 "people": [],
-                "warnings": [],
+                "warnings": warnings,
                 "summary": "Nenhum cartão adicional de outra pessoa com compras em fatura "
                 "fechada. Atribua os cartões com 'grana-mcp card assign'.",
             }
@@ -1445,67 +1446,69 @@ class GranaTools:
             "as_of": today.isoformat(),
             "people": out,
             "warnings": warnings,
-            "note": "Acerto por fatura fechada: compras do cartão da pessoa (e as reatribuídas "
-            "a ela) menos estornos. Devoluções vêm de Pix/TED do documento da pessoa para as "
-            "contas do titular, de transferência com o mesmo valor da fatura (quando a "
-            "pessoa não tem documento cadastrado) ou de registro manual (settle_card). "
-            "Devoluções quitam as faturas mais antigas primeiro. " + UNTRUSTED_SHORT,
+            "note": "Por fatura fechada: compras do cartão da pessoa (e as reatribuídas a "
+            "ela) menos estornos. Só quem foi marcado como alguém que devolve (pays_back) "
+            "tem acerto: devoluções por Pix/TED do CPF da pessoa para as contas do titular, "
+            "por transferência com o mesmo valor da fatura ou por registro manual "
+            "(settle_card), quitando as faturas mais antigas primeiro. Para os demais, é só "
+            "o gasto, sem dívida. " + UNTRUSTED_SHORT,
             "summary": " ".join(p["summary"] for p in out),
         }
 
     @staticmethod
-    def _settlement_dict(
+    def _additional_card_dict(
         conn: sqlite3.Connection, s: settlement.Settlement, today: date, since: date
     ) -> dict[str, Any]:
-        recent = [b for b in s.bills if b.closing >= since]
+        recent = sorted(
+            (b for b in s.bills if b.closing >= since), key=lambda b: b.closing, reverse=True
+        )
         last = max(s.bills, key=lambda b: b.closing)
         items = settlement.bill_items(conn, s, last.bill_id)
         upcoming = settlement.upcoming_installments(conn, today, s.person)
-        late = s.overdue(today)
-        balance = s.balance_cents
-        if balance > 0:
-            text = f"{s.name} deve {format_brl(balance)} dos cartões"
-            oldest = next(b for b in s.bills if b.open_cents)
-            text += f" (desde a fatura que venceu em {oldest.due.strftime('%d/%m')})"
-        elif balance < 0:
-            text = f"{s.name} tem {format_brl(-balance)} de crédito nos cartões"
-        else:
-            text = f"{s.name} está em dia com os cartões"
-        text += (
-            f"; última fatura ({last.account}, vence {last.due.strftime('%d/%m')}): "
+        bill_text = (
+            f"última fatura ({last.account}, vence {last.due.strftime('%d/%m')}): "
             f"{format_brl(last.owed_cents)}"
         )
+        if s.pays_back:
+            balance = s.balance_cents
+            if balance > 0:
+                oldest = next(b for b in s.bills if b.open_cents)
+                text = (
+                    f"{s.name} deve {format_brl(balance)} dos cartões (desde a fatura que "
+                    f"venceu em {oldest.due.strftime('%d/%m')})"
+                )
+            elif balance < 0:
+                text = f"{s.name} tem {format_brl(-balance)} de crédito nos cartões"
+            else:
+                text = f"{s.name} está em dia com os cartões"
+            text += f"; {bill_text}"
+        else:
+            text = f"{s.name}: {bill_text}"
+            if len(recent) > 1:
+                avg = sum(b.owed_cents for b in recent) // len(recent)
+                text += f"; média de {format_brl(avg)} nas últimas {len(recent)} faturas"
         if upcoming:
             first_month, cents = next(iter(upcoming.items()))
             text += f"; {format_brl(cents)} em parcelas já programadas para {first_month}"
-        return {
+        bills = []
+        for b in recent[:MAX_ROWS]:
+            row: dict[str, Any] = {
+                "account": b.account,
+                "closing_date": b.closing.isoformat(),
+                "due_date": b.due.isoformat(),
+                "purchases": money(b.purchases_cents),
+                "refunds": money(b.refunds_cents),
+                "total": money(b.owed_cents),
+                "count": b.count,
+            }
+            if s.pays_back:
+                row["paid"] = money(min(b.paid_cents, max(b.owed_cents, 0)))
+                row["open"] = money(b.open_cents)
+            bills.append(row)
+        out: dict[str, Any] = {
             "person": s.name,
-            "balance": money(balance),
-            "overdue_since": late.due.isoformat() if late else None,
-            "bills": [
-                {
-                    "account": b.account,
-                    "closing_date": b.closing.isoformat(),
-                    "due_date": b.due.isoformat(),
-                    "purchases": money(b.purchases_cents),
-                    "refunds": money(b.refunds_cents),
-                    "owed": money(b.owed_cents),
-                    "paid": money(min(b.paid_cents, max(b.owed_cents, 0))),
-                    "open": money(b.open_cents),
-                    "count": b.count,
-                }
-                for b in sorted(recent, key=lambda b: b.closing, reverse=True)[:MAX_ROWS]
-            ],
-            "repayments": [
-                {
-                    "date": r.when.isoformat(),
-                    "amount": opt_money(r.cents),
-                    "matched_by": r.how,
-                    "note": r.note,
-                }
-                for r in s.repayments
-                if r.when >= since
-            ][-MAX_ROWS:],
+            "pays_back": s.pays_back,
+            "bills": bills,
             "last_bill_items": [
                 {
                     "id": r["id"],
@@ -1517,10 +1520,29 @@ class GranaTools:
                 for r, cents, merchant in items[:MAX_ROWS]
             ],
             "upcoming_installments": {m: money(c) for m, c in upcoming.items()},
-            "has_document": s.has_document,
-            "settles": bool(s.repayments),
             "summary": text + ".",
         }
+        if s.pays_back:
+            late = s.overdue(today)
+            out |= {
+                "balance": money(s.balance_cents),
+                "overdue_since": late.due.isoformat() if late else None,
+                "repayments": [
+                    {
+                        "date": r.when.isoformat(),
+                        "amount": opt_money(r.cents),
+                        "matched_by": r.how,
+                        "note": r.note,
+                    }
+                    for r in s.repayments
+                    if r.when >= since
+                ][-MAX_ROWS:],
+                "has_document": s.has_document,
+            }
+        return out
+
+    def set_card_pays_back(self, person: str, pays_back: bool = True) -> dict[str, Any]:
+        return self._write(lambda conn: settlement.set_pays_back(conn, person, pays_back))
 
     def settle_card(
         self,
@@ -2039,10 +2061,21 @@ def build_server(
 
     @server.tool(
         annotations=_BOARD_RW,
+        description="Marca se uma pessoa devolve ao titular o que gasta no cartão adicional "
+        "(pays_back=true) ou é dependente e não devolve (false, o padrão). Só quem devolve "
+        "tem acerto, saldo e aviso de fatura em aberto no resumo semanal. Só altere quando "
+        "a pessoa pedir.",
+    )
+    def set_card_pays_back(person: str, pays_back: bool = True) -> dict[str, Any]:
+        return tools.set_card_pays_back(person, pays_back)
+
+    @server.tool(
+        annotations=_BOARD_RW,
         description="Registra no grana que uma pessoa devolveu dinheiro dos cartões "
         "(ex.: pagou em dinheiro ou de uma conta não conectada): amount em reais, when "
         "AAAA-MM-DD (padrão hoje). clear=true sem amount zera tudo o que ela devia até "
-        "when. Só registre quando a pessoa pedir. Não move dinheiro.",
+        "when. Também marca a pessoa como alguém que devolve. Só registre quando a pessoa "
+        "pedir. Não move dinheiro.",
     )
     def settle_card(
         person: str,
@@ -2057,7 +2090,7 @@ def build_server(
         annotations=_BOARD_RW,
         description="Reatribui uma compra de cartão a outra pessoa no acerto dos cartões "
         "(ex.: compra feita no cartão da mãe para o titular), inteira ou só amount reais "
-        "(divisão). transaction_id vem de find_transactions ou de card_settlement. Numa "
+        "(divisão). transaction_id vem de find_transactions ou de additional_cards. Numa "
         "compra parcelada vale para todas as parcelas, e amount é por parcela. person '-' "
         "desfaz. Só altere quando a pessoa pedir.",
     )
@@ -2160,19 +2193,18 @@ def build_server(
 
     @server.tool(
         annotations=_RO,
-        description="Acerto dos cartões adicionais (ex.: 'quanto minha mãe gastou no "
-        "cartão este mês?', 'quanto cada um me deve da fatura?', 'a Bia já me pagou?'): "
-        "para cada pessoa que usa um cartão do titular, o valor de cada fatura fechada "
-        "(compras menos estornos), o que já devolveu, o saldo acumulado, as compras da "
-        "última fatura e as parcelas já programadas. Devoluções são reconhecidas pelo "
-        "documento da pessoa, pelo valor igual ao da fatura ou por registro manual "
-        "(settle_card). person filtra; months: faturas mostradas (padrão 6, até 24). "
-        + UNTRUSTED_SHORT,
+        description="Gastos de cada pessoa nos cartões adicionais do titular (ex.: 'quanto "
+        "minha mãe gastou no cartão nesta fatura?', 'quanto cada um gasta por mês?'): por "
+        "fatura fechada, compras menos estornos, as compras da última fatura e as parcelas "
+        "já programadas. Não é dívida: só para quem foi marcado como alguém que devolve "
+        "(set_card_pays_back) vem o acerto, com devoluções reconhecidas pelo CPF, pelo valor "
+        "igual ao da fatura ou por registro manual (settle_card), e o saldo. person filtra; "
+        "months: faturas mostradas (padrão 6, até 24). " + UNTRUSTED_SHORT,
     )
-    def card_settlement(
+    def additional_cards(
         person: str | None = None, months: int = DEFAULT_SETTLEMENT_MONTHS
     ) -> dict[str, Any]:
-        return tools.card_settlement(person, months)
+        return tools.additional_cards(person, months)
 
     @server.tool(
         annotations=_RO,

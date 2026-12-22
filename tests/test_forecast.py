@@ -55,7 +55,8 @@ def conn() -> Iterator[sqlite3.Connection]:
     c = db.connect(config.db_path())
     c.executescript(
         "INSERT INTO profiles VALUES ('casa', 'Casa', 'x');"
-        "INSERT INTO people VALUES ('pf', 'Pessoa PF', 'x'), ('pj', 'Empresa PJ', 'x'),"
+        "INSERT INTO people (id, display_name, created_at) VALUES "
+        "('pf', 'Pessoa PF', 'x'), ('pj', 'Empresa PJ', 'x'),"
         "('mae', 'Mae', 'x');"
         "INSERT INTO items (id, profile_id) VALUES ('i-pf', 'casa'), ('i-pj', 'casa');"
         "INSERT INTO accounts (id, item_id, kind, name, number_masked, owner_person_id, "

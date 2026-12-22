@@ -50,8 +50,10 @@ def conn() -> Iterator[sqlite3.Connection]:
     c = db.connect(config.db_path())
     c.executescript(
         "INSERT INTO profiles VALUES ('casa', 'Casa', 'x');"
-        "INSERT INTO people VALUES ('pf', 'Titular', 'x'), ('mae', 'Mae', 'x'),"
+        "INSERT INTO people (id, display_name, created_at) VALUES "
+        "('pf', 'Titular', 'x'), ('mae', 'Mae', 'x'),"
         "('bia', 'Bia', 'x');"
+        "UPDATE people SET pays_back = 1 WHERE id IN ('mae', 'bia');"
         "INSERT INTO items (id, profile_id) VALUES ('i1', 'casa');"
         "INSERT INTO accounts (id, item_id, kind, name, number_masked, owner_person_id) VALUES "
         "('chk', 'i1', 'checking', 'Conta', '****0001', 'pf'),"
@@ -165,6 +167,7 @@ def test_repayment_by_amount_when_person_has_no_document(conn: sqlite3.Connectio
 
 
 def test_manual_repayment_and_clear(conn: sqlite3.Connection) -> None:
+    conn.execute("UPDATE people SET pays_back = 0 WHERE id = 'bia'")
     msg = st.record_repayment(conn, "Bia", TODAY, amount=200, when="2026-11-25", note="dinheiro")
     assert "R$ 200,00" in msg
     assert people(conn)["bia"].balance_cents == -80_00
@@ -199,7 +202,7 @@ def test_split_and_reassign(conn: sqlite3.Connection) -> None:
 
 
 def test_tool_and_digest(conn: sqlite3.Connection) -> None:
-    out = tools().card_settlement()
+    out = tools().additional_cards()
     by = {p["person"]: p for p in out["people"]}
     assert by["Mae"]["balance"]["cents"] == 300_00
     assert by["Mae"]["overdue_since"] == "2026-11-15"
@@ -207,9 +210,9 @@ def test_tool_and_digest(conn: sqlite3.Connection) -> None:
     assert by["Mae"]["upcoming_installments"]["2026-12"]["cents"] == 300_00
     assert "Mae deve R$ 300,00" in out["summary"]
     assert [b["paid"]["cents"] for b in by["Bia"]["bills"]] == [0, 80_00]
-    assert tools().card_settlement("bia")["people"][0]["person"] == "Bia"
+    assert tools().additional_cards("bia")["people"][0]["person"] == "Bia"
     with pytest.raises(ToolError):
-        tools().card_settlement("pf")
+        tools().additional_cards("pf")
 
     d = tools().weekly_digest()
     assert {a["person"] for a in d["settlement_alerts"]} == {"Mae", "Bia"}
@@ -217,17 +220,28 @@ def test_tool_and_digest(conn: sqlite3.Connection) -> None:
 
     tools().settle_card("bia", amount=120)
     tools().split_card_purchase(by["Mae"]["last_bill_items"][0]["id"], "bia", amount=50)
-    after = {p["person"]: p for p in tools().card_settlement()["people"]}
+    after = {p["person"]: p for p in tools().additional_cards()["people"]}
     assert after["Bia"]["balance"]["cents"] == 50_00
     with pytest.raises(ToolError):
         tools().settle_card("bia")
 
 
-def test_digest_skips_people_who_never_repaid(conn: sqlite3.Connection) -> None:
-    conn.execute("DELETE FROM transactions WHERE amount_cents = 8000 AND account_id = 'chk'")
+def test_dependents_show_spending_only(conn: sqlite3.Connection) -> None:
+    conn.execute("UPDATE people SET pays_back = 0")
     conn.commit()
+    got = people(conn)
+    assert all(not s.pays_back and not s.repayments for s in got.values())
+    assert got["mae"].overdue(TODAY) is None
+    out = tools().additional_cards()
+    mae = next(p for p in out["people"] if p["person"] == "Mae")
+    assert "balance" not in mae and "paid" not in mae["bills"][0]
+    assert [b["total"]["cents"] for b in mae["bills"]] == [300_00, 150_00, 100_00]
+    assert mae["summary"].startswith("Mae: última fatura")
+    assert "deve" not in out["summary"]
+    assert tools().weekly_digest()["settlement_alerts"] == []
+    assert "acerto" in st.set_pays_back(conn, "bia")
     d = tools().weekly_digest()
-    assert {a["person"] for a in d["settlement_alerts"]} == {"Mae"}
+    assert {a["person"] for a in d["settlement_alerts"]} == {"Bia"}
 
 
 def test_paired_refund_follows_the_split(conn: sqlite3.Connection) -> None:
@@ -274,7 +288,7 @@ def test_missing_card_number_warns(conn: sqlite3.Connection) -> None:
 def test_nothing_without_additional_cards(conn: sqlite3.Connection) -> None:
     conn.execute("DELETE FROM card_owners WHERE person_id != 'pf'")
     conn.commit()
-    out: dict[str, Any] = tools().card_settlement()
+    out: dict[str, Any] = tools().additional_cards()
     assert out["people"] == [] and "Nenhum cartão adicional" in out["summary"]
     d = tools().weekly_digest()
     assert d["settlement_alerts"] == []
@@ -283,7 +297,11 @@ def test_nothing_without_additional_cards(conn: sqlite3.Connection) -> None:
 
 def test_cli(conn: sqlite3.Connection) -> None:
     runner = CliRunner()
-    shown = runner.invoke(cli.app, ["card", "settlement"])
+    off = runner.invoke(cli.app, ["card", "pays-back", "mae", "--nao"])
+    assert off.exit_code == 0, off.output
+    assert "Mae: última fatura" in runner.invoke(cli.app, ["card", "summary"]).output
+    assert runner.invoke(cli.app, ["card", "pays-back", "mae"]).exit_code == 0
+    shown = runner.invoke(cli.app, ["card", "summary"])
     assert shown.exit_code == 0, shown.output
     assert "Mae deve R$ 300,00" in shown.output
     done = runner.invoke(
