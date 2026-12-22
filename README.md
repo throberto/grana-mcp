@@ -70,6 +70,7 @@ uv tool install git+https://github.com/throberto/grana-mcp@main   # atualize com
 | `portfolio` | Carteira de investimentos por tipo, instituição, emissor, perfil ou origem: valor bruto e líquido, IR e IOF provisionados, disponível para resgate, taxa contratada, vencimento e fim da carência |
 | `investment_transactions` | Movimentações dos investimentos: aplicações, resgates bruto e líquido, IR e IOF por mês, e quanto cada título de renda fixa rendeu pelo fluxo ("quanto aportei este ano?", "quanto paguei de IR nos resgates?"). A Open Finance só manda 12 meses; o grana guarda o histórico a cada sync |
 | `cash_forecast` | Projeção de caixa por pessoa (PF e PJ separadas): saldo de hoje, receitas esperadas, recorrentes debitadas em conta, faturas a vencer e o que falta dos orçamentos, com o saldo no fim do mês com e sem as receitas esperadas e o dia do ponto mais baixo ("quanto vai sobrar até o fim do mês?"). Também lista os compromissos dos próximos meses (parcelas de cartão pelo dono do cartão, financiamentos e recorrentes) e quando cada um termina (veja [Projeção de caixa](#projeção-de-caixa)) |
+| `pj_withdrawal` | Quanto dá para tirar da empresa (PJ) agora sem faltar para os impostos e as contas dela ("quanto posso tirar da PJ?"). Veja [Retirada da PJ](#retirada-da-pj) |
 | `additional_cards` | Gasto de cada pessoa nos cartões adicionais, por fatura fechada, com a fatura aberta e as parcelas que ainda vêm ("quanto minha mãe gastou no cartão nesta fatura?"). Para quem devolve, também o acerto. Veja [Cartões adicionais por pessoa](#cartões-adicionais-por-pessoa) |
 | `loans` | Empréstimos, financiamentos e cheque especial: saldo devedor, parcelas pagas e restantes, CET, taxas, sistema de amortização e últimos pagamentos ("quanto falta pagar do financiamento?") |
 | `investment_deadlines` | O que vence ou sai da carência nos próximos N dias (padrão 60). O `board` mostra os próximos 30 dias |
@@ -99,8 +100,32 @@ saldo atual das contas (sem investimentos)
 - **Pior caso.** O saldo final vem com e sem as receitas esperadas. Receitas irregulares não viram previsão; uma receita que passou da data sem entrar vira aviso.
 - **Cartão.** Assinatura cobrada no cartão sai do caixa na fatura, não no dia da cobrança.
 - **Avisos.** Conta sem saldo (OFX/CSV) e saldo com mais de 2 dias aparecem como aviso. Sem orçamento, a projeção não estima gastos variáveis e diz isso.
+- **Datas.** Recorrentes seguem o dia do mês de costume. Se nunca caíram em fim de semana ou feriado bancário nacional, a previsão vai para o próximo dia útil.
 
 Os **compromissos** dos próximos meses (padrão 6, `months` até 12) somam, por pessoa, as parcelas de cartão (pelo dono do cartão adicional), as parcelas de financiamento (mediana dos últimos pagamentos) e as recorrentes (estimativa, sem data de fim), e dizem quando cada um termina ("a partir de 2027-04, R$ X/mês a menos").
+
+## Retirada da PJ
+
+Para quem tem uma empresa e vive das retiradas dela. Cadastre uma vez quem recebe:
+
+```bash
+grana-mcp pj link empresa ana                 # a Ana recebe as retiradas da empresa
+grana-mcp pj link empresa ana --reserva 5000  # deixa sempre R$ 5.000 na empresa
+grana-mcp pj available                        # quanto dá para tirar agora
+```
+
+```
+saldo da empresa
+− impostos que ainda vão sair
+− contas de costume da empresa que ainda não saíram
+− reserva (opcional)
+= dá para tirar agora
+```
+
+- **Entradas.** As deste mês que ainda não caíram não contam no "agora": aparecem à parte, em quanto mais dá para tirar se elas vierem. As recorrentes do mês que vem contam só para cobrir as contas do mês que vem; sem elas, o grana separa o dinheiro dessas contas já.
+- **Impostos.** O grana não calcula imposto. Ele olha os pagamentos em "Impostos e taxas" dos últimos 6 meses, por recebedor, e usa a maior proporção já paga sobre as entradas do mês anterior.
+- **Pró-labore.** Mostra 28% das entradas do mês anterior, só para comparar com o valor da contabilidade. O Fator R oficial usa 12 meses de receita e de folha, com encargos, e quem apura é a contabilidade.
+- **Projeção de caixa.** Os impostos e as contas entram na projeção da empresa. O que dá para tirar aparece na da pessoa como entrada possível, sem somar no saldo.
 
 ## Resumo semanal
 
