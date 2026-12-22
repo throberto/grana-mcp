@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.6.0](https://github.com/throberto/grana-mcp/compare/v0.5.0...v0.6.0) (2026-12-22)
+
+
+### Novidades
+
+* **cartoes:** gasto por pessoa nos cartões adicionais, com acerto opcional ([#72](https://github.com/throberto/grana-mcp/issues/72)) ([c2b584c](https://github.com/throberto/grana-mcp/commit/c2b584c9ecdc1d9d65eff6997551e164cbc93374))
+* **projecao:** projeta o caixa e os compromissos futuros por pessoa ([#69](https://github.com/throberto/grana-mcp/issues/69)) ([4895203](https://github.com/throberto/grana-mcp/commit/48952034845813b7f03acfc7d1c9c47fb734b768)), closes [#45](https://github.com/throberto/grana-mcp/issues/45)
+
 ## [0.5.0](https://github.com/throberto/grana-mcp/compare/v0.4.0...v0.5.0) (2026-12-08)
 
 
