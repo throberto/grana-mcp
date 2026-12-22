@@ -113,7 +113,7 @@ O `grana-mcp digest` imprime, em Markdown, o mesmo resumo da ferramenta `weekly_
 - último sync, conexões com erro e autorizações perto de expirar;
 - uma linha quando a projeção de caixa de alguém fica negativa antes do fim do mês;
 - uma linha quando alguém marcado como quem devolve o gasto do cartão adicional tem uma fatura vencida há mais de 7 dias sem devolução;
-- uma linha quando o gasto de alguém nos cartões adicionais passa do esperado (veja [Cartões adicionais por pessoa](#cartões-adicionais-por-pessoa)).
+- uma linha quando o gasto de alguém nos cartões adicionais passa do teto que você definiu ou do costume (veja [Cartões adicionais por pessoa](#cartões-adicionais-por-pessoa)).
 
 ```bash
 grana-mcp digest                            # próximos 14 dias (--days de 7 a 31)
@@ -178,13 +178,13 @@ grana-mcp card split <id da compra> ana --valor 40   # só uma parte; numa parce
 grana-mcp card split <id da compra> -         # desfaz
 ```
 
-**Aviso de gasto acima do esperado.** Diga quanto espera que a pessoa gaste por fatura, somando os cartões dela:
+**Aviso de gasto acima do teto.** Defina o máximo que a pessoa deveria gastar por fatura, somando os cartões dela:
 
 ```bash
-grana-mcp card expected bia 1500         # 0 remove
+grana-mcp card cap bia 1500              # 0 remove
 ```
 
-O resumo semanal avisa quando a fatura aberta passa desse valor, já contando as parcelas que caem nela. Sem valor definido, o aviso só aparece se o gasto ficar pelo menos 50% e R$ 150 acima da mediana das últimas 6 faturas da pessoa (é preciso ter ao menos 3). Na semana seguinte ao fechamento, vale a fatura que acabou de fechar. Se ninguém passou do esperado, nada aparece. Esse valor é só do grana: não é o limite do cartão nem muda nada no banco.
+O resumo semanal avisa quando a fatura aberta passa do teto, já contando as parcelas que caem nela. Sem teto, o aviso só aparece se o gasto ficar pelo menos 50% e R$ 150 acima da mediana das últimas 6 faturas da pessoa (é preciso ter ao menos 3). Na semana seguinte ao fechamento, vale a fatura que acabou de fechar. Se ninguém passou, nada aparece. O teto é só do grana: não é o limite do cartão nem muda nada no banco.
 
 **Acerto, para quem devolve.** Marque quem paga de volta com `grana-mcp card pays-back bia` (`--nao` desmarca). Só para essas pessoas o grana mostra o que já foi devolvido, o saldo acumulado e, no resumo semanal, a fatura vencida há mais de 7 dias sem devolução. A devolução é reconhecida de três formas:
 
@@ -194,7 +194,7 @@ O resumo semanal avisa quando a fatura aberta passa desse valor, já contando as
 
 As devoluções quitam as faturas mais antigas primeiro; o que sobra vira crédito para a próxima.
 
-O id da compra aparece em `card summary` e em `find_transactions`. Pelo Claude, `set_expected_card_spending`, `set_card_pays_back`, `settle_card` e `split_card_purchase` fazem o mesmo, só no banco local. Se o banco não informa o final do cartão, as compras ficam com o titular e a ferramenta avisa.
+O id da compra aparece em `card summary` e em `find_transactions`. Pelo Claude, `set_card_spending_cap`, `set_card_pays_back`, `settle_card` e `split_card_purchase` fazem o mesmo, só no banco local. Se o banco não informa o final do cartão, as compras ficam com o titular e a ferramenta avisa.
 
 As transferências entre vocês são reconhecidas pelo CPF dos titulares, que o `sync` lê da Pluggy e guarda **só como hash**. Se precisar, cadastre na mão: `grana-mcp household add-doc ana` (pede o CPF sem mostrar na tela).
 

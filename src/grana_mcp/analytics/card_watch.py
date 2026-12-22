@@ -1,8 +1,8 @@
-"""Additional cards above the expected spending, while the bill is still open.
+"""Additional cards above the spending cap, while the bill is still open.
 
-What is expected of a person is the amount the holder set (``people.expected_card_cents``)
-or, without one, the median of their previous closed bills. It covers all the
-person's cards together. The open bill includes its installments, as in ``card_bill``;
+The holder may set a cap per person (``people.card_cap_cents``), covering all their
+cards together. Without one, spending is compared with the median of the person's
+previous closed bills. The open bill includes its installments, as in ``card_bill``;
 in the days after a closing, the bill that just closed is checked instead, so that a
 weekly reader does not miss it.
 """
@@ -29,7 +29,7 @@ JUST_CLOSED_DAYS = 7
 class CardUse:
     person: str
     name: str
-    expected_cents: int | None = None
+    cap_cents: int | None = None
     usual_cents: int | None = 0  # None: some card has too few closed bills to compare
     open_cents: int = 0
     open_closing: date | None = None  # earliest next closing, when known
@@ -38,8 +38,8 @@ class CardUse:
 
     @property
     def over(self) -> bool:
-        if self.expected_cents is not None:
-            return self.checked_cents > self.expected_cents
+        if self.cap_cents is not None:
+            return self.checked_cents > self.cap_cents
         if self.usual_cents is None:
             return False
         return (
@@ -74,11 +74,9 @@ def _open_shares(
 def compute(conn: sqlite3.Connection, today: date) -> dict[str, CardUse]:
     """Current card spending of each person who uses a card of someone else."""
     cards = settlement.Cards(conn)
-    expected = {
+    caps = {
         r[0]: r[1]
-        for r in conn.execute(
-            "SELECT id, expected_card_cents FROM people WHERE expected_card_cents > 0"
-        )
+        for r in conn.execute("SELECT id, card_cap_cents FROM people WHERE card_cap_cents > 0")
     }
     closed = {
         (s.person, b.bill_id): b.owed_cents
@@ -100,7 +98,7 @@ def compute(conn: sqlite3.Connection, today: date) -> dict[str, CardUse]:
         for person in sorted(set(open_now) | {p for p, b in closed if b in ids}):
             if person == holder:
                 continue
-            use = out.setdefault(person, CardUse(person, cards.names[person], expected.get(person)))
+            use = out.setdefault(person, CardUse(person, cards.names[person], caps.get(person)))
             first = next((i for i, (_, b) in enumerate(bills) if (person, b) in closed), len(bills))
             mine = [(when, closed.get((person, b), 0)) for when, b in bills[first:]]
             now = open_now.get(person, 0)

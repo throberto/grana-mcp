@@ -178,12 +178,12 @@ def _card_use_line(a: dict[str, Any]) -> str:
     else:
         closing = f" (fecha por volta de {_ddmm(a['closing'])})" if a["closing"] else ""
         bill = f"na fatura aberta{closing}"
-    expected = (
-        f"acima do gasto esperado de {a['expected']['brl']}"
-        if a["expected"]
+    above = (
+        f"acima do teto de gasto de {a['cap']['brl']}"
+        if a["cap"]
         else f"bem acima do costume, de {a['usual']['brl']} por fatura"
     )
-    return f"- Cartões de {a['person']}: {a['spent']['brl']} {bill}, {expected}."
+    return f"- Cartões de {a['person']}: {a['spent']['brl']} {bill}, {above}."
 
 
 def _anomaly_lines(d: dict[str, Any]) -> list[str]:

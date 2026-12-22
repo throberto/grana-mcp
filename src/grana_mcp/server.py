@@ -1159,7 +1159,7 @@ class GranaTools:
                     {
                         "person": u.name,
                         "spent": money(u.checked_cents),
-                        "expected": opt_money(u.expected_cents),
+                        "cap": opt_money(u.cap_cents),
                         "usual": opt_money(u.usual_cents),
                         "closing": u.open_closing.isoformat() if u.open_closing else None,
                         "just_closed": u.just_closed.isoformat() if u.just_closed else None,
@@ -1515,8 +1515,8 @@ class GranaTools:
                 text += f"; média de {format_brl(avg)} nas últimas {len(recent)} faturas"
         if use:
             text += f"; fatura aberta em {format_brl(use.open_cents)}"
-            if use.expected_cents is not None:
-                text += f" (gasto esperado de {format_brl(use.expected_cents)})"
+            if use.cap_cents is not None:
+                text += f" (teto de gasto de {format_brl(use.cap_cents)})"
         if upcoming:
             first_month, cents = next(iter(upcoming.items()))
             text += f"; {format_brl(cents)} em parcelas já programadas para {first_month}"
@@ -1542,7 +1542,7 @@ class GranaTools:
             "open_bill": {
                 "total": money(use.open_cents),
                 "closing_estimate": use.open_closing.isoformat() if use.open_closing else None,
-                "expected": opt_money(use.expected_cents),
+                "cap": opt_money(use.cap_cents),
                 "usual": opt_money(use.usual_cents or None),
             }
             if use
@@ -1582,8 +1582,8 @@ class GranaTools:
     def set_card_pays_back(self, person: str, pays_back: bool = True) -> dict[str, Any]:
         return self._write(lambda conn: settlement.set_pays_back(conn, person, pays_back))
 
-    def set_expected_card_spending(self, person: str, amount: float) -> dict[str, Any]:
-        return self._write(lambda conn: settlement.set_expected_card_spending(conn, person, amount))
+    def set_card_spending_cap(self, person: str, amount: float) -> dict[str, Any]:
+        return self._write(lambda conn: settlement.set_card_spending_cap(conn, person, amount))
 
     def settle_card(
         self,
@@ -2112,13 +2112,13 @@ def build_server(
 
     @server.tool(
         annotations=_BOARD_RW,
-        description="Define quanto se espera que uma pessoa gaste por fatura, somando os "
+        description="Define o teto de gasto de uma pessoa por fatura, somando os "
         "cartões adicionais dela (amount em reais; 0 remove). O resumo semanal avisa quando "
-        "passar. Sem valor definido, compara com as faturas anteriores dela. Não é o limite "
+        "passar. Sem teto, compara com as faturas anteriores dela. Não é o limite "
         "do cartão nem muda nada no banco. Só altere quando a pessoa pedir.",
     )
-    def set_expected_card_spending(person: str, amount: float) -> dict[str, Any]:
-        return tools.set_expected_card_spending(person, amount)
+    def set_card_spending_cap(person: str, amount: float) -> dict[str, Any]:
+        return tools.set_card_spending_cap(person, amount)
 
     @server.tool(
         annotations=_BOARD_RW,
@@ -2247,7 +2247,7 @@ def build_server(
         description="Gastos de cada pessoa nos cartões adicionais do titular (ex.: 'quanto "
         "minha mãe gastou no cartão nesta fatura?', 'quanto cada um gasta por mês?'): por "
         "fatura fechada, compras menos estornos, as compras da última fatura, a fatura aberta "
-        "(open_bill, com o gasto esperado definido em set_expected_card_spending e o valor de "
+        "(open_bill, com o teto de gasto definido em set_card_spending_cap e o valor de "
         "costume) e as parcelas já programadas. Não é dívida: só para quem foi marcado como "
         "alguém que devolve (set_card_pays_back) vem o acerto, com devoluções reconhecidas "
         "pelo CPF, pelo valor igual ao da fatura ou por registro manual (settle_card), e o "

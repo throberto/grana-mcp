@@ -1,4 +1,4 @@
-"""Additional cards above the expected spending. All data is synthetic."""
+"""Additional cards above the spending cap. All data is synthetic."""
 
 from __future__ import annotations
 
@@ -93,18 +93,18 @@ def test_open_bill_far_above_usual(conn: sqlite3.Connection) -> None:
     assert alerts() == []
 
 
-def test_expected_amount_replaces_the_usual(conn: sqlite3.Connection) -> None:
+def test_cap_replaces_the_usual(conn: sqlite3.Connection) -> None:
     add_tx(conn, "2026-11-10", -500_00)
-    assert "R$ 500,00" in tools().set_expected_card_spending("Mae", 500)["summary"]
+    assert "R$ 500,00" in tools().set_card_spending_cap("Mae", 500)["summary"]
     assert alerts() == []
     add_tx(conn, "2026-11-11", -1)
     [a] = alerts()
-    assert (a["person"], a["spent"]["cents"], a["expected"]["cents"]) == ("Mae", 500_01, 500_00)
-    assert "acima do gasto esperado de R$ 500,00" in tools().weekly_digest()["text"]
-    st.set_expected_card_spending(conn, "mae", 0)
-    assert alerts()[0]["expected"] is None
+    assert (a["person"], a["spent"]["cents"], a["cap"]["cents"]) == ("Mae", 500_01, 500_00)
+    assert "acima do teto de gasto de R$ 500,00" in tools().weekly_digest()["text"]
+    st.set_card_spending_cap(conn, "mae", 0)
+    assert alerts()[0]["cap"] is None
     with pytest.raises(st.SettlementError):
-        st.set_expected_card_spending(conn, "mae", -10)
+        st.set_card_spending_cap(conn, "mae", -10)
 
 
 def test_payments_and_holder_are_ignored(conn: sqlite3.Connection) -> None:
@@ -115,15 +115,15 @@ def test_payments_and_holder_are_ignored(conn: sqlite3.Connection) -> None:
 
 
 def test_expected_installment_counts_on_the_open_bill(conn: sqlite3.Connection) -> None:
-    st.set_expected_card_spending(conn, "bia", 100)
+    st.set_card_spending_cap(conn, "bia", 100)
     add_tx(conn, "2026-10-25", -120_00, "b11", card="2222", n=1, total=3)
     assert [(a["person"], a["spent"]["cents"]) for a in alerts()] == [("Bia", 120_00)]
 
 
-def test_new_card_has_no_usual_but_obeys_an_expected_amount(conn: sqlite3.Connection) -> None:
+def test_new_card_has_no_usual_but_obeys_a_cap(conn: sqlite3.Connection) -> None:
     add_tx(conn, "2026-11-10", -900_00, card="2222")
     assert alerts() == []
-    st.set_expected_card_spending(conn, "bia", 800)
+    st.set_card_spending_cap(conn, "bia", 800)
     assert [a["person"] for a in alerts()] == ["Bia"]
 
 
@@ -132,7 +132,7 @@ def test_cards_of_two_accounts_are_summed(conn: sqlite3.Connection) -> None:
         "INSERT INTO bills (id, account_id, due_date, closing_date, total_cents, synced_at) "
         "VALUES ('o11', 'other', '2026-11-20', '2026-11-10', 0, 'x')"
     )
-    st.set_expected_card_spending(conn, "mae", 500)
+    st.set_card_spending_cap(conn, "mae", 500)
     add_tx(conn, "2026-11-12", -300_00)
     add_tx(conn, "2026-11-13", -300_00, card="3333", account="other")
     assert [a["spent"]["cents"] for a in alerts()] == [600_00]
@@ -150,10 +150,10 @@ def test_bill_that_just_closed_is_checked(conn: sqlite3.Connection) -> None:
 def test_additional_cards_and_cli(conn: sqlite3.Connection) -> None:
     add_tx(conn, "2026-11-10", -100_00)
     runner = CliRunner()
-    done = runner.invoke(cli.app, ["card", "expected", "mae", "350"])
+    done = runner.invoke(cli.app, ["card", "cap", "mae", "350"])
     assert done.exit_code == 0, done.output
     [mae] = tools().additional_cards()["people"]
     assert mae["open_bill"]["total"]["cents"] == 100_00
     assert mae["open_bill"]["closing_estimate"] == "2026-12-05"
-    assert "fatura aberta em R$ 100,00 (gasto esperado de R$ 350,00)" in mae["summary"]
-    assert runner.invoke(cli.app, ["card", "expected", "ninguem", "10"]).exit_code == 1
+    assert "fatura aberta em R$ 100,00 (teto de gasto de R$ 350,00)" in mae["summary"]
+    assert runner.invoke(cli.app, ["card", "cap", "ninguem", "10"]).exit_code == 1

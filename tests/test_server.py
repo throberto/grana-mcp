@@ -516,7 +516,7 @@ def test_mcp_registration(conn: sqlite3.Connection) -> None:
         "investment_transactions",
         "additional_cards",
         "set_card_pays_back",
-        "set_expected_card_spending",
+        "set_card_spending_cap",
         "settle_card",
         "split_card_purchase",
     }
@@ -527,7 +527,7 @@ def test_mcp_registration(conn: sqlite3.Connection) -> None:
         writers = {"set_category_rule", "set_budget", "set_goal", "delete_goal",
                    "post_notice", "delete_notice", "remember", "forget", "settle_card",
                    "split_card_purchase", "set_card_pays_back",
-                   "set_expected_card_spending"}  # fmt: skip
+                   "set_card_spending_cap"}  # fmt: skip
         assert t.annotations.read_only_hint is (t.name not in writers)
     for name in ("spending_summary", "top_merchants", "find_transactions", "excluded_items",
                  "overview", "explain_category", "household_context", "portfolio",
