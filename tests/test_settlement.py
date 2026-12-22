@@ -109,11 +109,19 @@ def test_shares_and_fingerprint() -> None:
     assert st.shares(-100_00, "mae", []) == [("mae", 100_00)]
     assert st.shares(-100_00, "mae", [("pf", 30_00)]) == [("pf", 30_00), ("mae", 70_00)]
     assert st.shares(-100_00, "mae", [("pf", 150_00)]) == [("pf", 100_00)]
-    first = st.fingerprint("card", "2026-10-20", -300_00, "MOVEIS SINTETICOS 1/3", 3)
-    assert first == st.fingerprint("card", "2026-11-20", -300_00, "MOVEIS SINTETICOS 2/3", 3)
-    assert st.fingerprint("card", "2026-10-20", -1, "X", None) != st.fingerprint(
-        "card", "2026-10-21", -1, "X", None
-    )
+
+    def fp(posted: str, desc: str, n: int | None = None, card: str = "1111") -> str:
+        row: dict[str, object] = {"account_id": "card", "card_number": card,
+                                  "posted_date": posted, "amount_cents": -300_00,
+                                  "description_raw": desc, "installment_number": n,
+                                  "installment_total": 3 if n else None}  # fmt: skip
+        return st.fingerprint(row)
+
+    first = fp("2026-10-20", "MOVEIS SINTETICOS 1/3", 1)
+    assert first == fp("2026-11-20", "MOVEIS SINTETICOS 2/3", 2)
+    assert first != fp("2026-11-20", "MOVEIS SINTETICOS 1/3", 1)  # another purchase, next month
+    assert first != fp("2026-10-20", "MOVEIS SINTETICOS 1/3", 1, card="2222")
+    assert fp("2026-10-20", "X") != fp("2026-10-21", "X")
 
 
 def test_allocate_pays_oldest_first_and_keeps_credit() -> None:
@@ -180,7 +188,8 @@ def test_split_and_reassign(conn: sqlite3.Connection) -> None:
     msg = st.split_purchase(conn, ids["MOVEIS SINTETICOS 1/3"], "bia", amount=100)
     assert "por parcela" in msg
     assert owed(people(conn)["bia"])[-1] == ("b11", 100_00, 100_00)
-    assert st.upcoming_installments(conn, TODAY, "mae") == {"2026-12": 300_00}
+    assert st.upcoming_installments(conn, TODAY, "mae") == {"2026-12": 200_00}
+    assert st.upcoming_installments(conn, TODAY, "bia") == {"2026-12": 100_00}
     with pytest.raises(st.SettlementError):
         st.split_purchase(conn, ids["LOJA DO TITULAR"], "bia", amount=450)
     with pytest.raises(st.SettlementError):
@@ -219,6 +228,40 @@ def test_digest_skips_people_who_never_repaid(conn: sqlite3.Connection) -> None:
     conn.commit()
     d = tools().weekly_digest()
     assert {a["person"] for a in d["settlement_alerts"]} == {"Mae"}
+
+
+def test_paired_refund_follows_the_split(conn: sqlite3.Connection) -> None:
+    buy = add_tx(conn, "card", "2026-10-21", -60_00, "LOJA E", bill="b11", card="1111",
+                 excluded="refund_pair")  # fmt: skip
+    back = add_tx(conn, "card", "2026-10-28", 60_00, "ESTORNO E", bill="b11", card="1111",
+                  excluded="refund_pair")  # fmt: skip
+    conn.execute("UPDATE transactions SET excluded_pair_id = ? WHERE id = ?", (back, buy))
+    conn.execute("UPDATE transactions SET excluded_pair_id = ? WHERE id = ?", (buy, back))
+    conn.commit()
+    st.split_purchase(conn, buy, "bia")
+    got = people(conn)
+    assert owed(got["mae"])[-1] == ("b11", 300_00, 300_00)
+    assert owed(got["bia"])[-1] == ("b11", 120_00, 120_00)
+
+
+def test_document_repayment_before_first_closing(conn: sqlite3.Connection) -> None:
+    add_tx(conn, "chk", "2026-08-30", 40_00, "PIX RECEBIDO", doc="h-mae", doc_type="CPF",
+           op="PIX", excluded="internal_transfer")  # fmt: skip
+    conn.commit()
+    assert people(conn)["mae"].balance_cents == 260_00
+
+
+def test_amount_match_needs_a_person_document(conn: sqlite3.Connection) -> None:
+    add_tx(conn, "chk", "2026-11-10", 120_00, "TED RECEBIDA", op="TED")
+    conn.commit()
+    assert people(conn)["bia"].balance_cents == 120_00
+
+
+def test_card_without_holder_is_skipped(conn: sqlite3.Connection) -> None:
+    conn.execute("UPDATE accounts SET owner_person_id = NULL")
+    conn.commit()
+    got, warnings = st.compute(conn, TODAY)
+    assert got == [] and "não tem dono definido" in warnings[0]
 
 
 def test_missing_card_number_warns(conn: sqlite3.Connection) -> None:

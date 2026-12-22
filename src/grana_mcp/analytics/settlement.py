@@ -22,6 +22,7 @@ from datetime import date, timedelta
 
 from grana_mcp.analytics import forecast, queries
 from grana_mcp.analytics.card_bill import PAYMENT_CATEGORY, PAYMENT_OPERATION
+from grana_mcp.analytics.periods import shift_month
 from grana_mcp.money import format_brl
 from grana_mcp.privacy.redact import sanitize_text
 from grana_mcp.store.db import now_utc
@@ -101,18 +102,17 @@ class Settlement:
 # --- pure parts ---
 
 
-def fingerprint(
-    account_id: str,
-    posted_date: str,
-    amount_cents: int,
-    description: str | None,
-    installment_total: int | None,
-) -> str:
-    """Stable key of a card purchase. Installments of one purchase share it."""
-    if installment_total and installment_total > 1:
-        desc = queries.clean_description(description)
-        return f"{account_id}|{amount_cents}|{installment_total}|{desc}"
-    return f"{account_id}|{posted_date}|{amount_cents}|{description or ''}"
+def fingerprint(r: sqlite3.Row | dict[str, object]) -> str:
+    """Stable key of a card purchase. Installments of one purchase share it: same card,
+    amount, count, description and month of the first installment."""
+    n, total = r["installment_number"], r["installment_total"]
+    head = f"{r['account_id']}|{r['card_number'] or ''}|{r['amount_cents']}"
+    if isinstance(n, int) and isinstance(total, int) and total > 1 and n >= 1:
+        posted = date.fromisoformat(str(r["posted_date"]))
+        y, m = shift_month(posted.year, posted.month, 1 - n)
+        desc = queries.clean_description(str(r["description_raw"] or ""))
+        return f"{head}|{y:04d}-{m:02d}|{total}|{desc}"
+    return f"{head}|{r['posted_date']}|{r['description_raw'] or ''}"
 
 
 def shares(
@@ -182,6 +182,57 @@ def _splits(conn: sqlite3.Connection) -> dict[str, list[tuple[str, int]]]:
     return out
 
 
+class Cards:
+    """Who pays each account and whose share each card row is."""
+
+    def __init__(self, conn: sqlite3.Connection) -> None:
+        self.names = {
+            r[0]: sanitize_text(r[1], 40) or r[0]
+            for r in conn.execute("SELECT id, display_name FROM people")
+        }
+        item_owner = forecast.item_owner(conn)
+        self.holders: dict[str, str | None] = {}
+        for a in conn.execute("SELECT id, item_id, owner_person_id FROM accounts"):
+            holder = a[2] or item_owner.get(a[1])
+            self.holders[a[0]] = holder if holder in self.names else None
+        self.splits = _splits(conn)
+        self.rows = {
+            r["id"]: r
+            for r in conn.execute(
+                "SELECT t.id, t.account_id, t.card_number, t.posted_date, t.amount_cents, "
+                "t.description_raw, t.installment_number, t.installment_total, "
+                "t.excluded_reason, t.excluded_pair_id, co.person_id AS card_person "
+                "FROM transactions t JOIN accounts a ON a.id = t.account_id "
+                "LEFT JOIN card_owners co ON co.account_id = t.account_id "
+                "AND co.card_number = t.card_number WHERE a.kind = 'credit_card'"
+            )
+        }
+
+    def user(self, tx_id: str) -> str | None:
+        r = self.rows[tx_id]
+        return r["card_person"] or self.holders.get(r["account_id"])
+
+    def shares(self, tx_id: str) -> list[tuple[str, int]]:
+        """(person, positive cents) of a card row. A refund paired with its purchase
+        follows the purchase's split."""
+        r = self.rows[tx_id]
+        source = r
+        if r["amount_cents"] > 0 and r["excluded_reason"] == "refund_pair":
+            source = self.rows.get(r["excluded_pair_id"], r)
+        user = self.user(tx_id)
+        if user is None:
+            return []
+        return shares(r["amount_cents"], user, self.splits.get(fingerprint(source), []))
+
+    def split_rows(self) -> dict[str, list[tuple[str, int]]]:
+        """Shares of every card row touched by a split, by transaction id."""
+        return {
+            tx_id: self.shares(tx_id)
+            for tx_id, r in self.rows.items()
+            if self.splits and fingerprint(r) in self.splits
+        }
+
+
 def _bill_rows(conn: sqlite3.Connection, today: date) -> list[sqlite3.Row]:
     return conn.execute(
         "SELECT t.id, t.account_id, t.posted_date, t.amount_cents, t.description_raw, "
@@ -189,10 +240,9 @@ def _bill_rows(conn: sqlite3.Connection, today: date) -> list[sqlite3.Row]:
         "t.installment_number, t.installment_total, t.card_number, t.operation_type, "
         "t.provider_category, t.excluded_reason, b.id AS bill_id, "
         "COALESCE(b.closing_date, b.due_date) AS closing, b.due_date, a.name, "
-        "a.number_masked, COALESCE(a.owner_person_id, i.profile_id) AS holder, "
-        "co.person_id AS card_person "
+        "a.number_masked, co.person_id AS card_person "
         "FROM transactions t JOIN bills b ON b.id = t.bill_id AND b.account_id = t.account_id "
-        "JOIN accounts a ON a.id = t.account_id LEFT JOIN items i ON i.id = a.item_id "
+        "JOIN accounts a ON a.id = t.account_id "
         "LEFT JOIN card_owners co ON co.account_id = t.account_id "
         "AND co.card_number = t.card_number "
         "WHERE a.kind = 'credit_card' AND COALESCE(b.closing_date, b.due_date) <= ? "
@@ -203,11 +253,9 @@ def _bill_rows(conn: sqlite3.Connection, today: date) -> list[sqlite3.Row]:
 
 def _credits(conn: sqlite3.Connection, today: date) -> list[sqlite3.Row]:
     return conn.execute(
-        "SELECT t.id, t.posted_date, t.amount_cents, t.operation_type, t.counterpart_doc_type, "
-        "COALESCE(a.owner_person_id, i.profile_id) AS owner, h.doc_hash AS known_doc, "
-        "h.person_id AS doc_person "
+        "SELECT t.id, t.account_id, t.posted_date, t.amount_cents, t.operation_type, "
+        "t.counterpart_doc_type, h.doc_hash AS known_doc, h.person_id AS doc_person "
         "FROM transactions t JOIN accounts a ON a.id = t.account_id "
-        "LEFT JOIN items i ON i.id = a.item_id "
         "LEFT JOIN household_docs h ON h.doc_hash = t.counterpart_doc_hash "
         "WHERE a.kind != 'credit_card' AND t.amount_cents > 0 AND t.posted_date <= ? "
         "AND (t.excluded_reason IS NULL OR t.excluded_reason = 'internal_transfer') "
@@ -218,32 +266,25 @@ def _credits(conn: sqlite3.Connection, today: date) -> list[sqlite3.Row]:
 
 def compute(conn: sqlite3.Connection, today: date) -> tuple[list[Settlement], list[str]]:
     """Settlement of every person who owes the holder of a card, and warnings."""
-    names = {
-        r[0]: sanitize_text(r[1], 40) or r[0]
-        for r in conn.execute("SELECT id, display_name FROM people")
-    }
-    split_map = _splits(conn)
+    cards = Cards(conn)
     by_person: dict[str, Settlement] = {}
     bills: dict[tuple[str, str], BillShare] = {}
+    first_purchase: dict[str, str] = {}
     no_card: dict[str, int] = defaultdict(int)
+    no_holder: set[str] = set()
     rows = _bill_rows(conn, today)
     for r in rows:
         if _is_payment(r) or r["excluded_reason"] not in COUNTED_EXCLUSIONS:
             continue
-        holder = r["holder"]
-        fp = fingerprint(
-            r["account_id"],
-            r["posted_date"],
-            r["amount_cents"],
-            r["description_raw"],
-            r["installment_total"],
-        )
-        for person, cents in shares(
-            r["amount_cents"], r["card_person"] or holder, split_map.get(fp, [])
-        ):
-            if person == holder or person not in names:
+        holder = cards.holders.get(r["account_id"])
+        if holder is None:
+            if r["card_person"]:
+                no_holder.add(queries.account_label(r["name"], r["number_masked"]))
+            continue
+        for person, cents in cards.shares(r["id"]):
+            if person == holder:
                 continue
-            s = by_person.setdefault(person, Settlement(person, names[person], []))
+            s = by_person.setdefault(person, Settlement(person, cards.names[person], []))
             if holder not in s.holders:
                 s.holders.append(holder)
             key = (person, r["bill_id"])
@@ -259,16 +300,29 @@ def compute(conn: sqlite3.Connection, today: date) -> tuple[list[Settlement], li
             if r["amount_cents"] < 0:
                 b.purchases_cents += cents
                 b.count += 1
+                first_purchase[person] = min(first_purchase.get(person, "9"), r["posted_date"])
             else:
                 b.refunds_cents += cents
-    if not by_person:
-        return [], []
     debtor_accounts = {
-        r["account_id"] for r in rows if r["card_person"] and r["card_person"] != r["holder"]
+        r["account_id"]
+        for r in rows
+        if r["card_person"] and r["card_person"] != cards.holders.get(r["account_id"])
     }
     for r in rows:
         if r["account_id"] in debtor_accounts and not r["card_number"] and r["amount_cents"] < 0:
             no_card[queries.account_label(r["name"], r["number_masked"])] += 1
+    warnings = [
+        f"O {acc} não tem dono definido: rode 'grana-mcp account assign' para separar o "
+        "acerto dos cartões."
+        for acc in sorted(no_holder)
+    ]
+    warnings += [
+        f"{n} compra(s) do {acc} sem o final do cartão nas faturas fechadas ficaram com o "
+        "titular: o banco não informou qual cartão foi usado."
+        for acc, n in sorted(no_card.items())
+    ]
+    if not by_person:
+        return [], warnings
     with_doc = {
         r[0]
         for r in conn.execute(
@@ -279,8 +333,12 @@ def compute(conn: sqlite3.Connection, today: date) -> tuple[list[Settlement], li
     claimed: set[str] = set()
     for s in sorted(by_person.values(), key=lambda s: s.person):
         s.has_document = s.person in with_doc
-        first = min(b.closing for b in s.bills)
-        mine = [c for c in credits if c["owner"] in s.holders and c["posted_date"] >= str(first)]
+        first = min([str(b.closing) for b in s.bills] + [first_purchase.get(s.person, "9")])
+        mine = [
+            c
+            for c in credits
+            if cards.holders.get(c["account_id"]) in s.holders and c["posted_date"] >= first
+        ]
         if s.has_document:
             for c in mine:
                 if c["doc_person"] == s.person:
@@ -301,11 +359,6 @@ def compute(conn: sqlite3.Connection, today: date) -> tuple[list[Settlement], li
             )
         s.repayments.sort(key=lambda x: x.when)
         allocate(s)
-    warnings = [
-        f"{n} compra(s) do {acc} sem o final do cartão nas faturas fechadas ficaram com o "
-        "titular: o banco não informou qual cartão foi usado."
-        for acc, n in sorted(no_card.items())
-    ]
     return sorted(by_person.values(), key=lambda s: (s.name, s.person)), warnings
 
 
@@ -319,7 +372,7 @@ def _match_by_amount(s: Settlement, credits: list[sqlite3.Row], claimed: set[str
             for c in credits
             if c["id"] not in claimed
             and c["known_doc"] is None
-            and c["counterpart_doc_type"] != "CNPJ"
+            and c["counterpart_doc_type"] == "CPF"
             and _is_transfer(c["operation_type"])
             and b.closing <= date.fromisoformat(c["posted_date"]) <= end
             and abs(c["amount_cents"] - b.owed_cents) <= AMOUNT_TOLERANCE_CENTS
@@ -337,33 +390,15 @@ def bill_items(
 ) -> list[tuple[sqlite3.Row, int, str]]:
     """(row, cents of the person, merchant) of a bill's rows that are (partly) the
     person's, oldest first."""
-    split_map = _splits(conn)
+    cards = Cards(conn)
     household = queries.household_hashes(conn)
     out = []
     for r in conn.execute(
-        "SELECT t.*, COALESCE(a.owner_person_id, i.profile_id) AS holder, "
-        "co.person_id AS card_person FROM transactions t "
-        "JOIN accounts a ON a.id = t.account_id LEFT JOIN items i ON i.id = a.item_id "
-        "LEFT JOIN card_owners co ON co.account_id = t.account_id "
-        "AND co.card_number = t.card_number WHERE t.bill_id = ? ORDER BY t.posted_date, t.id",
-        (bill_id,),
+        "SELECT * FROM transactions WHERE bill_id = ? ORDER BY posted_date, id", (bill_id,)
     ):
         if _is_payment(r) or r["excluded_reason"] not in COUNTED_EXCLUSIONS:
             continue
-        fp = fingerprint(
-            r["account_id"],
-            r["posted_date"],
-            r["amount_cents"],
-            r["description_raw"],
-            r["installment_total"],
-        )
-        part = sum(
-            c
-            for p, c in shares(
-                r["amount_cents"], r["card_person"] or r["holder"], split_map.get(fp, [])
-            )
-            if p == s.person
-        )
+        part = sum(c for p, c in cards.shares(r["id"]) if p == s.person)
         if part:
             out.append((r, part, queries.merchant_label(r, household)))
     return out
@@ -372,7 +407,8 @@ def bill_items(
 def upcoming_installments(conn: sqlite3.Connection, today: date, person: str) -> dict[str, int]:
     """Card installments of ``person`` in the next months: {"YYYY-MM": cents}."""
     out: dict[str, int] = defaultdict(int)
-    for who, c in forecast.card_installments(conn, today, person):
+    splits = Cards(conn).split_rows()
+    for who, c in forecast.card_installments(conn, today, person, splits):
         if who == person:
             for month, cents in c.by_month.items():
                 out[month] += cents
@@ -456,13 +492,7 @@ def split_purchase(
         raise SettlementError("Transação não encontrada (use o id de find_transactions).")
     if row["kind"] != "credit_card":
         raise SettlementError("Só compras de cartão de crédito podem ser reatribuídas.")
-    fp = fingerprint(
-        row["account_id"],
-        row["posted_date"],
-        row["amount_cents"],
-        row["description_raw"],
-        row["installment_total"],
-    )
+    fp = fingerprint(row)
     if person.strip() == "-":
         n = conn.execute("DELETE FROM card_splits WHERE fingerprint = ?", (fp,)).rowcount
         conn.commit()

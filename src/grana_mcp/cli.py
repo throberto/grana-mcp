@@ -281,6 +281,12 @@ def store_session() -> Iterator[db.Store]:
         store.conn.close()
 
 
+def _migrate() -> None:
+    """Commands that read through GranaTools open the database read-only."""
+    if config.db_path().exists():
+        db.connect(config.db_path()).close()
+
+
 @app.command()
 def reprocess() -> None:
     """Recalcula a limpeza (fatura, transferência interna, investimento, estorno). Sem rede."""
@@ -438,6 +444,7 @@ def card_settlement(
 
     from grana_mcp.server import GranaTools
 
+    _migrate()
     try:
         out = GranaTools(config.db_path()).card_settlement(person, months)
     except ToolError as exc:
@@ -948,6 +955,7 @@ def digest(
 
     from grana_mcp.server import GranaTools
 
+    _migrate()
     try:
         result = GranaTools(config.db_path()).weekly_digest(days)
     except ToolError as exc:
